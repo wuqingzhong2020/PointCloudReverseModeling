@@ -1,13 +1,13 @@
-# ReverseModeling C++ 编码规范
+# 建模软件 C++ 编码规范
 
-适用范围：`ReverseModeling/` 与 `tests/` 中的工程自有 C++20 / Qt6 代码，以及配套 CMake 文件。当前构建入口提供 Windows / MSVC 2022 v143 / x64 预设；第三方库通过 `CMAKE_PREFIX_PATH` 与标准 CMake 包接入。
+本规范适用于 `ReverseModeling/`、`ParametricModeling/`、`Shared/`、`commandManager/` 和 `tests/` 中的自有 C++20 代码及配套 CMake 文件。Qt 规则适用于使用 Qt 的目标。当前构建入口提供 Windows / MSVC 2022 v143 / x64 预设；第三方库通过 `CMAKE_PREFIX_PATH` 与标准 CMake 包接入。
 
 ## 0. 使用说明
 
 - 本文供开发人员与编码助手共同使用，规定当前工程的代码写法。用户当前明确要求优先，公共数据契约、线程归属和错误语义以实际接口为准。
 - 规则默认用于新增和实质修改的代码，不据此批量改造无关旧代码。当前源码中的既有命名和局部格式可保留；序列化字段和公开接口名称不得因风格调整而改变。
 - “必须 / 禁止”表示约束，“优先 / 建议”允许有依据的替代；`[待确认]` 按条目默认值执行，不据此扩大修改范围。规则编号保留，修订直接更新正文。
-- 工程事实见 [主业务开发指南](../ReverseModeling/README.md)，配置、编译和运行入口见 [根 README](../README.md)，测试说明见 [tests/README.md](../tests/README.md)。
+- 工程事实见 [逆向建模开发指南](../ReverseModeling/README.md)，配置、编译和运行入口见 [根 README](../README.md)，测试说明见 [tests/README.md](../tests/README.md)。
 - 先确认职责、数据和生命周期，再检查输入、错误与并发，最后检查命名、排版和构建清单。第三方源码、SDK 配方及构建产物不作为业务源码改写。
 
 ## 工程优化优先级
@@ -67,8 +67,9 @@
   - `main.cpp` 与现有测试文件沿用当前名字，不新增 `Common2.h`、`test1.cpp` 等无职责名称。
 
 - **FILE-04 按现有职责划分文件**
-  - `core` 放公共数据；`geometry` 放点云和几何实现；`commands` 放任务、工程状态、参数策略与序列化；`workbench` 放 Qt 与显示适配。
-  - 头文件与源文件放在同一功能目录，不恢复独立的 `include` / `src` 分层。入口 `main.cpp` 位于 `ReverseModeling/` 下。
+  - 产品目录维护各自的声明、业务绑定和状态。共享库只依赖产品无关的接口，命令与 Python 接入见[共享命令运行时](../Shared/README.md)。
+  - 逆向建模的 `core` 放公共数据；`geometry` 放点云和几何实现；`commands` 放任务、工程状态、参数策略与序列化；`workbench` 放 Qt 与显示适配。
+  - 产品和 `Shared/` 的头文件与源文件放在同一功能目录。独立库 `commandManager/` 沿用可安装的 `include/` 和 `src/` 结构。逆向建模入口是 `ReverseModeling/main.cpp`。
 
 - **FILE-05 不新增无边界的聚合头文件**
   - 直接包含所需契约，例如 `core/Types.h`、`commands/CommandService.h`；不通过一个大头文件同时引入 Qt、PCL、OCCT 等全部实现依赖。
@@ -133,11 +134,11 @@
   - 保留的待确认项：是否统一编译期常量为 PascalCase、局部常量为 `k` 前缀。确认前不宣称全工程已有统一命名。
 
 - **NAME-06 命名空间与本项目保持一致**
-  - 业务契约使用 `reverse`，界面使用 `reverse::workbench`；仅实现文件使用的辅助符号可放匿名命名空间。
+  - 逆向建模使用 `reverse` 和 `reverse::workbench`，参数化建模使用 `parametric`，共享命令库使用 `rm`。两套生成描述分别使用 `rmcmd` 和 `pmcmd`。仅实现文件使用的辅助符号可放匿名命名空间。
   - 需要跨文件共享但不属于公开 API 的辅助符号可使用 `detail`；头文件不得使用匿名命名空间。
 
 - **NAME-07 业务入口沿用服务与数据契约**
-  - 新命令沿用 `submitXxx`、`TaskSnapshot`、`ProjectSnapshot` 的接口形态；不引入并行任务框架或未经定义契约的字符串调用入口。
+  - 逆向建模新命令沿用 `submitXxx`、`TaskSnapshot`、`ProjectSnapshot` 的接口形态；不引入并行任务框架或未经定义契约的字符串调用入口。
   - 外部绑定和 Web 接口尚未接入，新增时需明确生命周期、参数、错误码和版本规则，不绕过业务服务直接修改内核对象。
 
 - **NAME-08 缩写按单词和既有类型处理**
@@ -371,7 +372,7 @@
   - 子项目不得重复设置冲突的语言标准、CRT 或输出目录。
 
 - **PLAT-05 构建规则只维护当前 CMake 入口**
-  - 根工程通过 `add_subdirectory` 加载主业务与测试两个子项目，只保留根 `CMakePresets.json`。
+  - 根工程通过 `add_subdirectory` 加载共享库、启用的产品和测试，只保留根 `CMakePresets.json`。
   - 不引入 qmake、`.pro/.pri` 转换流程，也不要求其他工程的构建脚本参与本项目。
 
 ## 12. 规模、复杂度与删除代码
@@ -401,7 +402,7 @@
 
 - **BUILD-01 逐文件维护目录清单**
   - 头文件与源文件同目录；每个代码目录的同名 `.cmake` 使用 `RM_SOURCES` 和 `RM_HEARDERS`，每个文件单独一条 `list(APPEND ...)`。
-  - 路径以 `CMAKE_CURRENT_LIST_DIR` 为基准；公共目录由 `ReverseModeling/ReverseModeling.cmake` 汇总。程序专用文件清单、包含目录和链接库在对应程序 `CMakeLists.txt` 中声明。
+  - 路径以 `CMAKE_CURRENT_LIST_DIR` 为基准；各目标在所属目录汇总清单，逆向服务由 `ReverseModeling/ReverseModeling.cmake` 汇总。程序专用文件清单、包含目录和链接库在对应程序 `CMakeLists.txt` 中声明。
 
     ```cmake
     list(APPEND RM_SOURCES "${CMAKE_CURRENT_LIST_DIR}/Example.cpp")
@@ -413,7 +414,7 @@
   - `build/` 下的 `.vcxproj`、CMake 缓存及 `moc/ui/qrc` 输出属于生成物；源规则调整后重新生成，不能通过手改生成工程持久修复。
 
 - **BUILD-03 使用根预设做相关目标的增量验证**
-  - 配置和运行命令统一见 [根 README](../README.md)，主程序目标是 `ReverseModeler`，测试目标是 `ReverseServiceTests`。
+  - 配置和运行命令统一见 [根 README](../README.md)，逆向建模目标包括 `ReverseModeler` 和 `ReverseServiceTests`，参数化建模目标包括 `ParametricCommands` 和 `ParametricCommandTests`。
   - 按修改风险选择编译和现有测试；文档或纯排版修改优先做文件级检查。无需为普通验证重新编译第三方 SDK。
   - 测试由独立可执行程序承担，根工程直接加载该子项目，不新增 `BUILD_TESTING` 开关。
 
@@ -429,7 +430,7 @@
 
 - **QA-01 在 tests 中维护有意义的 Google Test 用例**
   - 核心规则或缺陷改动优先补能复现行为的用例，覆盖成功、失败和必要边界；避免只重复实现或检查 getter/setter。
-  - 测试程序直接编译公共服务实现，界面逻辑与几何业务保持可分离；不沿用其他工程“禁止新增独立测试”的约束。
+  - 测试程序链接对应产品的服务库，界面逻辑与几何业务保持可分离。
 
 - **QA-02 按修改范围检查**
   - 文件变更检查清单、编码和包含；算法或服务变更执行相关 Google Test 用例；界面变更补充对应人工路径。
@@ -505,7 +506,7 @@ FILE-01 仅规定本项目新增文件；既有文件保持原编码，不导入
 | 文档 | 用途 |
 |---|---|
 | [根 README](../README.md) | 环境、依赖、构建与运行总入口 |
-| [主业务开发指南](../ReverseModeling/README.md) | 代码职责、调用流程、数据和线程契约 |
+| [逆向建模开发指南](../ReverseModeling/README.md) | 代码职责、调用流程、数据和线程契约 |
 | [测试程序说明](../tests/README.md) | Google Test 运行与测试维护 |
 | [Python 脚本编码规范](Python脚本编码规范.md) | CPython SDK 与未来脚本接口边界 |
 | [公共构建设置](../cmake/common.cmake) | 语言标准、工具链和输出目录 |

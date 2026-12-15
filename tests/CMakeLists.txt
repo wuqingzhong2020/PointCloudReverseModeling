@@ -1,9 +1,31 @@
+add_test(NAME CommandGeneratorUnitTests
+    COMMAND "${RM_CODEGEN_PYTHON}" -B "${CMAKE_CURRENT_LIST_DIR}/commandManager/test_generator.py")
+
+# 构建、部署及打包脚本使用临时目录和模拟命令，不操作正式 SDK 或运行目录。
+add_test(NAME EnvBuildUnitTests
+    COMMAND "${RM_CODEGEN_PYTHON}" -B -m unittest discover
+        -s "${CMAKE_CURRENT_SOURCE_DIR}/python" -p test_envbuild.py)
+set_tests_properties(EnvBuildUnitTests PROPERTIES
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" LABELS "build" TIMEOUT 60)
+set_tests_properties(CommandGeneratorUnitTests PROPERTIES LABELS "build" TIMEOUT 60)
+
+if(TARGET ParametricCommands)
+    add_executable(ParametricCommandTests parametric_commands_tests.cpp)
+    rm_apply_compiler_options(ParametricCommandTests)
+    target_link_libraries(ParametricCommandTests PRIVATE ParametricCommands GTest::gtest_main)
+    rm_deploy_runtime(ParametricCommandTests)
+    add_test(NAME ParametricCommandTests COMMAND ParametricCommandTests)
+    set_tests_properties(ParametricCommandTests PROPERTIES TIMEOUT 60)
+endif()
+
+if(NOT TARGET ReverseModelingServices)
+    return()
+endif()
+
 project(ReverseServiceTests VERSION 0.1.0 LANGUAGES C CXX)
 
-# 测试复用的服务源码和头文件。
 set(RM_SOURCES)
 set(RM_HEARDERS)
-include("${CMAKE_CURRENT_LIST_DIR}/../ReverseModeling/ReverseModeling.cmake")
 
 # 单元测试程序专用的源码和头文件。
 include("${CMAKE_CURRENT_LIST_DIR}/tests.cmake")
@@ -19,9 +41,7 @@ if(WIN32)
     target_link_libraries(ApplicationLogProbe PRIVATE dbghelp)
 endif()
 add_dependencies(ReverseServiceTests ApplicationLogProbe)
-target_include_directories(ReverseServiceTests PRIVATE
-    "${CMAKE_CURRENT_LIST_DIR}/../ReverseModeling")
-target_link_libraries(ReverseServiceTests PRIVATE ${RM_COMMON_LIBRARIES})
+target_link_libraries(ReverseServiceTests PRIVATE ReverseModelingServices)
 
 # 单元测试程序专用的 Google Test 入口库。
 target_link_libraries(ReverseServiceTests PRIVATE GTest::gtest_main)
@@ -31,12 +51,7 @@ target_link_libraries(ReverseServiceTests PRIVATE ads::qtadvanceddocking-qt6)
 # 命中检测回归使用真实 AIS 对象；不创建 Qt 窗口或 OpenGL 上下文。
 target_link_libraries(ReverseServiceTests PRIVATE TKService TKV3d TKOpenGl)
 set_target_properties(ReverseServiceTests PROPERTIES FOLDER "qtc_runnable")
-if(WIN32)
-    add_custom_command(TARGET ReverseServiceTests POST_BUILD
-        COMMAND "${CMAKE_COMMAND}" -P
-            "${CMAKE_BINARY_DIR}/envbuild/$<CONFIG>/deploy-ReverseServiceTests.cmake"
-        COMMENT "Deploying unit test runtime" VERBATIM)
-endif()
+rm_deploy_runtime(ReverseServiceTests)
 include(GoogleTest)
 # 控件测试使用统一的离屏平台，避免完整回归依赖桌面焦点或显示会话。
 set(_rm_qt_test_properties TIMEOUT 120)
@@ -65,13 +80,3 @@ set_target_properties(WorkbenchDockTests PROPERTIES FOLDER "qtc_runnable" AUTORC
 add_test(NAME WorkbenchDockTests COMMAND WorkbenchDockTests)
 set_tests_properties(WorkbenchDockTests PROPERTIES
     ${_rm_qt_test_properties} TIMEOUT 60)
-add_test(NAME CommandGeneratorUnitTests
-    COMMAND "${RM_CODEGEN_PYTHON}" -B "${CMAKE_CURRENT_LIST_DIR}/commandManager/test_generator.py")
-
-# 构建、部署及打包脚本使用临时目录和模拟命令，不操作正式 SDK 或运行目录。
-add_test(NAME EnvBuildUnitTests
-    COMMAND "${RM_CODEGEN_PYTHON}" -B -m unittest discover
-        -s "${CMAKE_CURRENT_SOURCE_DIR}/python" -p test_envbuild.py)
-set_tests_properties(EnvBuildUnitTests PROPERTIES
-    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" LABELS "build" TIMEOUT 60)
-set_tests_properties(CommandGeneratorUnitTests PROPERTIES LABELS "build" TIMEOUT 60)

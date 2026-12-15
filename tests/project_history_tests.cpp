@@ -1,6 +1,6 @@
 ﻿/* 文件描述：统一工程历史、精确几何恢复及独立录制回放的单元测试。 */
 #include "commands/CommandService.h"
-#include "commands/MacroRecorder.h"
+#include "commandRuntime/MacroRecorder.h"
 #include "commands/ProjectOperations.h"
 #include "commands/ReplayJournal.h"
 #include "geometry/Geometry.h"
@@ -306,11 +306,11 @@ TEST(ProjectReplayPolicy, EveryRegisteredCommandExplicitlyDeclaresBootstrapPolic
 TEST_F(ProjectHistoryTest, RecordingFailureRetainsCompletePrefixAndJournalRejectsIncompleteBootstrap)
 {
     const auto path = directory / "limit.py";
-    MacroRecorder recorder;
+    rm::MacroRecorder recorder;
     ASSERT_TRUE(recorder.start(path, false).ok());
     recorder.recordLine("project.undo");
     const auto before = read(path);
-    const std::string oversized(MacroRecorder::maxScriptBytes, 'x');
+    const std::string oversized(rm::MacroRecorder::maxScriptBytes, 'x');
     recorder.recordLine(oversized);
     EXPECT_FALSE(recorder.recording());
     EXPECT_FALSE(recorder.state().error.empty());

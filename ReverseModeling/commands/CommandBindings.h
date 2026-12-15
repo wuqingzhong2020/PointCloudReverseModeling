@@ -2,12 +2,12 @@
 #pragma once
 #include "commandManager/CommandManager.h"
 #include <filesystem>
-#include <nlohmann/json.hpp>
+#include "commandRuntime/CommandJson.h"
 namespace reverse
 {
 class ProjectOperations;
 std::filesystem::path commandPath(std::string_view utf8);
-rm::Value commandValue(const nlohmann::json &value);
-nlohmann::json commandJson(const rm::Value &value);
+using rm::commandJson;
+using rm::commandValue;
 void registerApplicationCommandHandlers(rm::CommandManager &manager, ProjectOperations &operations);
 } // namespace reverse

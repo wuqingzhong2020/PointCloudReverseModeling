@@ -2,11 +2,11 @@
 #include <algorithm>
 #include <cctype>
 #include <stdexcept>
-#include "commands/MacroRecorder.h"
-#include "commands/CommandFeedback.h"
-namespace reverse
+#include "commandRuntime/MacroRecorder.h"
+#include "commandRuntime/CommandFeedback.h"
+namespace rm
 {
-rm::CommandResult MacroRecorder::start(const std::filesystem::path &path, bool overwrite)
+rm::CommandResult MacroRecorder::start(const std::filesystem::path &path, bool overwrite, std::string_view header)
 {
     if (m_state.active)
     {
@@ -139,4 +139,4 @@ void MacroRecorder::recordLine(std::string_view command)
         }
     }
 }
-} // namespace reverse
+} // namespace rm

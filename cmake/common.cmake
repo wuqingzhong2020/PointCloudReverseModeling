@@ -1,6 +1,6 @@
 ﻿# 文件描述：
 # 统一语言标准、工具链约束、输出目录和公共编译选项。
-# 在仓库根 CMakeLists.txt 的 project() 之后引用，两个子项目继承这些设置。
+# 在仓库根 CMakeLists.txt 的 project() 之后引用，各产品、共享库与测试继承这些设置。
 include_guard(DIRECTORY)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -32,7 +32,12 @@ else()
     endif()
 endif()
 # 相对于公共文件定位仓库输出目录，避免引用者的源码目录层级影响路径。
-get_filename_component(RM_OUTPUT_ROOT "${CMAKE_CURRENT_LIST_DIR}/../output" ABSOLUTE)
+if(DEFINED BUILD_REVERSE_MODELING AND NOT BUILD_REVERSE_MODELING)
+    # 独立参数化构建与全仓预设可能选用不同 SDK，运行文件和静态库均隔离。
+    set(RM_OUTPUT_ROOT "${CMAKE_BINARY_DIR}/output")
+else()
+    get_filename_component(RM_OUTPUT_ROOT "${CMAKE_CURRENT_LIST_DIR}/../output" ABSOLUTE)
+endif()
 set(RM_OUTPUT_DIRECTORY "${RM_OUTPUT_ROOT}/${RM_COMPILER_TAG}-cpp${CMAKE_CXX_STANDARD}/$<LOWER_CASE:$<CONFIG>>")
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${RM_OUTPUT_DIRECTORY}")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${RM_OUTPUT_DIRECTORY}")
@@ -44,3 +49,14 @@ add_compile_definitions(EIGEN_MPL2_ONLY)
 if(MSVC)
     add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
+
+# 目标声明自己的部署需求。根目录汇总后按配置生成脚本。
+function(rm_deploy_runtime target)
+    if(NOT WIN32)
+        return()
+    endif()
+    set_property(GLOBAL APPEND PROPERTY RM_RUNTIME_TARGETS "${target}")
+    add_custom_command(TARGET ${target} POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_BINARY_DIR}/envbuild/$<CONFIG>/deploy-${target}.cmake"
+        COMMENT "Deploying ${target} runtime" VERBATIM)
+endfunction()

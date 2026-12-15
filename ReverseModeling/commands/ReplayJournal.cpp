@@ -1,6 +1,6 @@
 ﻿/* 文件描述：中途录制补写保留撤销/重做分支，排除既往磁盘导出等外部副作用。 */
 #include "commands/ReplayJournal.h"
-#include "commands/MacroRecorder.h"
+#include "commandRuntime/MacroRecorder.h"
 #include <stdexcept>
 
 namespace reverse
@@ -50,7 +50,7 @@ void ReplayJournal::append(const std::string &name, std::string line)
         return;
     }
     if (!m_error.empty()) return;
-    if (m_bytes + line.size() + 1 + MacroRecorder::header.size() > MacroRecorder::maxScriptBytes)
+    if (m_bytes + line.size() + 1 + scriptHeader.size() > rm::MacroRecorder::maxScriptBytes)
     {
         invalidate("当前会话命令超过 64 MiB，无法完整补写；请重新导入后从头录制");
         return;
@@ -61,8 +61,8 @@ void ReplayJournal::append(const std::string &name, std::string line)
 std::vector<std::string> ReplayJournal::prefix() const
 {
     if (!m_error.empty()) throw std::runtime_error(m_error);
-    const auto total = MacroRecorder::header.size() + m_bytes + (m_output ? m_output->size() + 1 : 0);
-    if (total > MacroRecorder::maxScriptBytes) throw std::runtime_error("补写脚本超过 64 MiB，未开始录制");
+    const auto total = scriptHeader.size() + m_bytes + (m_output ? m_output->size() + 1 : 0);
+    if (total > rm::MacroRecorder::maxScriptBytes) throw std::runtime_error("补写脚本超过 64 MiB，未开始录制");
     std::vector<std::string> result;
     result.reserve(m_lines.size() + (m_output ? 1 : 0));
     if (m_output) result.push_back(*m_output);

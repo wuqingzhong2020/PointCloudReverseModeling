@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "namespace": "pmcmd",
+  "modules": [
+    {
+      "name": "parameter",
+      "file": "parameter.rmdef",
+      "enabled": true
+    }
+  ]
+}

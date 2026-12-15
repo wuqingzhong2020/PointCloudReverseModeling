@@ -6,11 +6,11 @@
 
 #include "commandManager/CommandManager.h"
 
-namespace reverse
+namespace rm
 {
 bool isNativeCommandLine(const rm::CommandManager &manager, std::string_view line);
 bool isNativeCommandScript(const rm::CommandManager &manager, std::string_view source);
 rm::CommandResult executeCommandScript(rm::CommandManager &manager, std::string_view source,
                                        const rm::CommandContext &context,
                                        const std::function<bool()> &exitRequested = {});
-} // namespace reverse
+} // namespace rm

@@ -2,7 +2,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
-namespace reverse
+namespace rm
 {
 struct RecordingState
 {
@@ -11,4 +11,4 @@ struct RecordingState
     std::uint64_t commandCount{};
     std::string error;
 };
-} // namespace reverse
+} // namespace rm

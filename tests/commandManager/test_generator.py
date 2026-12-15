@@ -134,6 +134,39 @@ class DefinitionTests(unittest.TestCase):
             with self.subTest(name=name), self.assertRaises(DefinitionError):
                 self.load(VALID.replace('"name":"count"', f'"name":"{name}"'))
 
+    def test_invalid_product_namespace_is_rejected_by_check(self):
+        manifest = self.root / "modules.json"
+        for name in (None, 42, "", "namespace", "std", "1cmd", "_cmd", "a__b", "a::b", "cmd {}"):
+            with self.subTest(name=name), contextlib.redirect_stderr(io.StringIO()) as errors:
+                manifest.write_text(json.dumps({"schema": 1, "namespace": name, "modules": []}))
+                self.assertEqual(main(["check", "--manifest", str(manifest)]), 2)
+                self.assertIn("namespace", errors.getvalue())
+
+    def test_product_namespace_applies_to_all_cpp_outputs_only(self):
+        self.file.write_text(VALID, encoding="utf-8")
+        manifest = self.root / "modules.json"
+        data = {"schema": 1, "modules": [{"name": "demo", "file": self.file.name}]}
+        for namespace in ("rmcmd", "pmcmd"):
+            if namespace != "rmcmd":
+                data["namespace"] = namespace
+            manifest.write_text(json.dumps(data))
+            root = self.root / namespace
+            args = ["--manifest", str(manifest), "--work-dir", str(root / "build"),
+                    "--docs", str(root / "docs")]
+            self.assertEqual(main(["check", "--manifest", str(manifest)]), 0)
+            self.assertEqual(main(["docs", *args]), 0)
+            args.extend(["--output", str(root / "src")])
+            self.assertEqual(main(args), 0)
+            self.assertEqual(main([*args, "--check"]), 0)
+            for base in ("CommandModules", "demo/DemoModule", "demo/RunCommand"):
+                for ext in (".h", ".cpp"):
+                    text = (root / "src" / (base + ext)).read_text("utf-8-sig")
+                    expected = namespace if base == "CommandModules" else namespace + "::demo"
+                    self.assertIn(f"namespace {expected}\n", text)
+        for name in ("demo.md", "commands.help.json"):
+            self.assertEqual((self.root / "rmcmd/docs" / name).read_bytes(),
+                             (self.root / "pmcmd/docs" / name).read_bytes())
+
     def test_check_and_docs_are_independent_of_sources(self):
         self.file.write_text(VALID, encoding="utf-8")
         self.assertEqual(main(["check", "--input", str(self.file)]), 0)

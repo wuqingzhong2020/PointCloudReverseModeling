@@ -1,6 +1,11 @@
-﻿# ReverseModeling
+﻿# 逆向建模与参数化建模
 
-点云逆向建模工程。当前工程代码位于 [ReverseModeling](ReverseModeling/README.md)，使用 CMake / C++20，唯一产品入口为 Qt 桌面程序 `ReverseModeler`，始终包含 GUI。
+本仓库用 CMake 和 C++20 维护两款建模软件。两个产品各自管理业务命令、工程状态和界面，共用命令定义规则、代码生成器和内建 Python 运行时。
+
+| 产品 | 当前入口 | 职责 |
+|---|---|---|
+| [逆向建模](ReverseModeling/README.md) | `ReverseModeler` 桌面程序 | 点云识别、几何重建、模型编辑与导出 |
+| [参数化建模](ParametricModeling/README.md) | `ParametricCommands` 静态库和 `ParametricCommandTests` | 已接入会话参数命令和 Python，尚无独立桌面入口或安装包 |
 
 第三方库由使用者预先准备，通过 `CMAKE_PREFIX_PATH` 和标准 `find_package()` 接入，可来自 vcpkg 或其他编译方式，也可分布在不同安装目录。工程只声明所需库、版本和组件，不管理第三方库的编译、安装或发布。
 
@@ -8,7 +13,9 @@
 
 | 入口 | 内容 |
 |---|---|
-| [主业务开发指南](ReverseModeling/README.md) | 代码结构、调用流程、数据约定与能力边界 |
+| [逆向建模开发指南](ReverseModeling/README.md) | 代码结构、调用流程、数据约定与能力边界 |
+| [参数化建模接入说明](ParametricModeling/README.md) | 参数命令、业务绑定与单独构建 |
+| [共享命令运行时](Shared/README.md) | 依赖方向、命令约束、线程归属和产品接入 |
 | [T 排点云重建与样例](ReverseModeling/README.md#t-排点云重建) | 规则直 T、异形直 T、规则斜 T 的参数、命令与合成点云 |
 | [其他焊件的俯视重建](ReverseModeling/README.md#其他模型俯视焊件) | 底板＋筋板、圆角围板；连接轮廓优先、观测与装配假设、障碍物保留 |
 | [桌面工作台开发约定](ReverseModeling/README.md#桌面工作台) | SARibbon + ADS、窗口标识、布局恢复与 UI 接入边界 |
@@ -23,36 +30,46 @@
 
 ```text
 PointCloudReverseModeling/
-├── CMakeLists.txt         # 总入口，加载主业务和单元测试两个子项目
-├── CMakePresets.json      # 全仓库唯一的 CMake 预设
-├── envBuild.py            # 构建、运行、清理和打包命令入口
-├── envBuild.example.ini   # 本机配置的模板，init 生成 envBuild.local.ini
-├── pythonProject/         # Python 命令编排模块（不随产品分发）
-├── README.md
-├── .gitignore
-├── cmake/                # 公共构建设置与全部第三方依赖查找
-├── ReverseModeling/      # 主业务子项目，生成 ReverseModeler
-│   ├── CMakeLists.txt
-│   ├── ReverseModeling.cmake  # 公共服务文件清单入口
-│   ├── main.cpp
-│   ├── commands/
-│   ├── core/
-│   ├── geometry/
-│   ├── workbench/
-│   └── examples/
-├── tests/                # 单元测试子项目，生成 ReverseServiceTests
-│   ├── CMakeLists.txt
-│   ├── README.md
-│   ├── tests.cmake
-│   └── service_tests.cpp
-└── docs/                 # 使用指南与编码规范
-    ├── cpp编码规范.md
-    └── Python脚本编码规范.md
+├── CMakeLists.txt          # 选择产品、加载共享库和测试
+├── CMakePresets.json       # 全仓库共用的 CMake 预设
+├── cmake/                  # 编译选项、依赖查找、命令生成、部署与打包
+├── envBuild.py             # 构建、启动、清理和打包入口
+├── envBuild.example.ini    # 本机配置模板
+├── pythonProject/          # 构建工具，不随产品分发
+├── commandManager/         # 独立 C++20 命令库、.rmdef 校验器和生成模板
+├── Shared/                 # 跨产品公共实现
+│   └── commandRuntime/     # Python、混合脚本、录制、回显、JSON 转换
+├── ReverseModeling/        # 逆向建模
+│   ├── commandDefinitions/ # 产品声明与模块清单
+│   ├── execCommonds/       # 原有命令描述生成目录
+│   ├── commands/           # 工程状态、命令绑定、任务队列和回放策略
+│   ├── core/               # 逆向数据
+│   ├── geometry/           # 逆向算法
+│   ├── workbench/          # Qt 工作台
+│   └── main.cpp            # 桌面程序入口
+├── ParametricModeling/     # 参数化建模
+│   ├── commandDefinitions/ # 独立声明与模块清单
+│   ├── generated/commands/ # 参数化命令描述
+│   ├── commands/           # 参数表与业务绑定
+│   └── docs/commands/      # 生成的参数化命令帮助
+├── tests/                  # 共享工具测试、各产品的独立测试程序
+└── docs/                   # 使用指南、编码规范和逆向建模命令帮助
 ```
 
-每个包含 C++ 文件的目录维护一个同名 `.cmake`，通过 `RM_SOURCES` 和 `RM_HEARDERS` 分别追加源文件与头文件，每个文件单独一条 `list(APPEND ...)`。主程序入口 `ReverseModeling/main.cpp` 在主程序的 `CMakeLists.txt` 中单独追加。各程序的 `CMakeLists.txt` 组合公共及专用文件清单，设置头文件搜索目录和链接库；所有第三方库的 `find_package()` 集中在 `cmake/Dependencies.cmake`。
+### 共用代码如何维护
+
+- [RmCommandManager](commandManager/) 只依赖 C++20 标准库。它统一处理命令注册、参数类型与范围、帮助和执行分发。[RmCommandRuntime](Shared/commandRuntime/) 在此基础上提供内建 `rm` 模块和脚本执行。
+- 两个产品各自通过 [CommandGeneration.cmake](cmake/CommandGeneration.cmake) 读取本目录的 `commandDefinitions/modules.json`。逆向建模注册 `cloud`、`model`、`project`、`file`，参数化建模注册 `parameter`。现有的 `model.parametric` 仍属于逆向建模。
+- 新业务先放在对应产品目录。两款产品都需要、接口能独立于产品状态的实现可放进 `Shared/`，通过独立 CMake 目标链接。共享层无需包含任一产品的头文件。
+- 手写 C++ 目录使用同名 `.cmake` 清单，按文件追加到 `RM_SOURCES` 和 `RM_HEARDERS`。命令描述和帮助由生成器维护，修改入口是产品的 `.rmdef` 和模块清单。
 
 ## 构建与运行
+
+### 选择构建范围
+
+默认开启 `BUILD_REVERSE_MODELING` 和 `BUILD_PARAMETRIC_MODELING`。可以用 `python envBuild.py compile release --target ParametricCommandTests` 只编译参数化测试及其依赖。若机器只准备了参数化所需的 SDK，请按[独立构建说明](ParametricModeling/README.md#独立构建)在单独的构建目录关闭 `BUILD_REVERSE_MODELING`。仅维护逆向建模时可同样设置 `-DBUILD_PARAMETRIC_MODELING=OFF`。
+
+当前启动、调试、安装和打包命令针对 `ReverseModeler`。下表列出默认构建所需的全部依赖。
 
 ### 环境与依赖
 
@@ -69,7 +86,7 @@ PointCloudReverseModeling/
 | SARibbon 2.8.0+ | 顶部 Ribbon 功能区；本机包要求 Qt 6.11+ |
 | Qt Advanced Docking System 4.5.0+（Qt6） | 工具窗口停靠、浮动、显隐与布局恢复 |
 | nlohmann_json 3.11+ | JSON 数据契约 |
-| Google Test | `ReverseServiceTests` 测试程序 |
+| Google Test | 逆向建模与参数化建模测试程序 |
 | CPython / pybind11 | 产品内建 Python；采用 SDK 的 `CPython::Python` 和匹配的自由线程 ABI |
 | Python / Jinja2（仅构建机） | `RmCommandGen` 生成参数描述类与文档，安装方法见命令框架指南 |
 
@@ -99,20 +116,22 @@ python envBuild.py packageAll release
 | 命令 | 作用 |
 |---|---|
 | `info` / `init` | 查看环境 / 创建缺失的本地配置 |
-| `compile [模式]` | 配置、编译并自动部署；默认编译主程序与单元测试，不运行测试 |
+| `compile [模式]` | 默认编译两个产品及测试，自动部署可执行程序的依赖，不运行测试 |
 | `release` / `debug` | 直接运行 Release / 用 CDB 调试 Debug；均不编译 |
 | `prepareRun [模式]` | 手动补部署 DLL、Qt 插件和 OCCT 资源，不编译 |
 | `package [模式]` | 将已有主程序及依赖通过 CMake 安装规则打成 ZIP，不编译 |
 | `packageAll [模式]` | 编译主程序、自动部署并打包 |
 | `clean [类别] [模式]` | 默认仅清理编译产物；具体删除与保留范围见 `clean -h` |
 
-模式支持 `release`、`debug`、`release_debug`，初始默认 Release。全部命令支持 `-h/--help`；空命令显示总帮助，输错命令或参数显示相关帮助并返回 2。有副作用的命令支持 `--dry-run`。`compile` 支持 `--target ReverseModeler` / `ReverseServiceTests`、`--jobs`、`--rebuild`、`--fresh`；更换 SDK 后需显式 `--fresh` 重建缓存。
+模式支持 `release`、`debug`、`release_debug`，初始默认 Release。全部命令支持 `-h/--help`；空命令显示总帮助，输错命令或参数显示相关帮助并返回 2。有副作用的命令支持 `--dry-run`。`compile` 可用 `--target` 选择 `ReverseModeler`、`ReverseServiceTests`、`ParametricCommands` 或 `ParametricCommandTests`，也支持 `--jobs`、`--rebuild`、`--fresh`。更换 SDK 后需显式 `--fresh` 重建缓存。
 
-中间文件位于 `build/vc143-cpp20/`，当前 Release 可执行文件位于 `output/vc143-cpp20/release/`。一般输出规则为 `output/<编译器>-cpp<标准>/<构建模式>/`，由 [common.cmake](cmake/common.cmake) 设置。
+中间文件位于 `build/vc143-cpp20/`，当前 Release 可执行文件位于 `output/vc143-cpp20/release/`。默认全仓输出规则为 `output/<编译器>-cpp<标准>/<构建模式>/`，由 [common.cmake](cmake/common.cmake) 设置。
 
 构建、测试和手工验证时留存的日志及配套诊断记录统一放在 `output/log/`，不散放在 `output/` 根目录；日志不提交 Git、不进入发布包。命令默认输出到终端，保存示例见 [命令使用指南](docs/envBuild命令使用指南.md#6-产物在哪怎样交付)。
 
-程序启动后自动写入 `ReverseModeler-年月日-时分秒-毫秒-进程号.log`，包含 Qt 消息、工作台提示、命令及内部预览任务的时间、级别、线程、任务编号、参数、结果和耗时。每次启动独立文件，约 10 MiB 分卷，自动清理 30 天前的本程序运行日志；原 `commands.log` 继续保留。开发目录使用 `output/log/`；安装版或该目录不可写时使用 `%LOCALAPPDATA%/ReverseModeling/ReverseModeler/log/`，实际路径记录在启动日志中。
+### 逆向建模运行与发布
+
+`ReverseModeler` 启动后自动写入 `ReverseModeler-年月日-时分秒-毫秒-进程号.log`，包含 Qt 消息、工作台提示、命令及内部预览任务的时间、级别、线程、任务编号、参数、结果和耗时。每次启动独立文件，约 10 MiB 分卷，自动清理 30 天前的本程序运行日志；原 `commands.log` 继续保留。开发目录使用 `output/log/`；安装版或该目录不可写时使用 `%LOCALAPPDATA%/ReverseModeling/ReverseModeler/log/`，实际路径记录在启动日志中。
 
 Windows 未处理异常、C++ `terminate`、Qt Fatal 和 `abort` 尽力生成同名前缀的 `-crash.txt`（原因、异常码、地址、线程）和 `-crash.dmp`。常规日志逐条刷新；崩溃处理不等待 GUI 或日志锁。强制结束进程、断电及部分系统快速失败无法保证进入处理器，转储也可能因资源损坏失败，结果写入诊断文本。崩溃文件不自动清理，排查时保留当次 `.log`、`-crash.txt`、`.dmp` 以及完全匹配的 EXE/PDB。Release 仍启用优化，同时生成 PDB 便于定位源码；无需将 PDB 放入最终安装包。
 
@@ -133,7 +152,7 @@ Google Test 的用例筛选见 [测试程序说明](tests/README.md)。测试目
 
 ZIP 和 SHA256 校验文件位于 `output/packages/`。发布包仅收集安装规则指定的主程序和运行环境，不包含测试程序、用户点云/模型和旧 EXE。解压后运行 `ReverseModeler/bin/ReverseModeler.exe`；Debug 包仅用于内部开发，包含主程序 PDB。
 
-不使用 Python 时，同一套 CMake 规则仍可直接使用：
+也可直接调用 CMake，命令生成仍使用带 Jinja2 的构建机 Python。
 
 ```powershell
 cmake --preset vc143-cpp20 -DCMAKE_PREFIX_PATH="<SDK 安装前缀>"
@@ -147,7 +166,7 @@ cpack --config build/vc143-cpp20/CPackConfig.cmake -C Release -G ZIP -B output/p
 
 ### Qt Creator
 
-打开仓库根目录的 `CMakeLists.txt`，选择 `Windows / Qt desktop + Google Test / MSVC v143 / C++20` 预设，并在运行配置中选择 `ReverseModeler` 或 `ReverseServiceTests`。桌面程序使用默认本机部署配置；若部署步骤选中了 Application Manager，应在 **Deploy Settings** 中切换为默认部署或停用其安装步骤。
+打开仓库根目录的 `CMakeLists.txt`，选择 `Windows / Qt desktop + Google Test / MSVC v143 / C++20` 预设，并在运行配置中选择 `ReverseModeler`、`ReverseServiceTests` 或 `ParametricCommandTests`。桌面程序使用默认本机部署配置；若部署步骤选中了 Application Manager，应在 **Deploy Settings** 中切换为默认部署或停用其安装步骤。
 
 在 Qt Creator 的 **CMake → Initial Configuration（初始配置）** 中填写本机 SDK 的 `CMAKE_PREFIX_PATH`；自动生成的预设 Kit 若没有关联 Qt 版本，不要保留未展开的 `%{Qt:QT_INSTALL_PREFIX}`。Qt Creator 不读取 `envBuild.local.ini`，这里须填写同一 SDK 安装前缀。首次链接及默认增量构建均会检查部署；只构建主目标且未重新链接时，可构建 `prepare_runtime` 补齐运行文件。VS 多配置目录共用缓存，`--fresh` 会重新配置 Debug/Release 的共同构建信息。
 

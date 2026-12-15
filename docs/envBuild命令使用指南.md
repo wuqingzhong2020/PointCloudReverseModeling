@@ -1,6 +1,6 @@
 # envBuild 命令使用指南
 
-`envBuild.py` 用于配置、编译、运行、补齐运行依赖、清理和打包 ReverseModeler。**在工程根目录执行即可，不需要进入 `pythonProject`。** 本文统一说明各命令的用途、前提、参数、操作示例和输出位置。
+`envBuild.py` 可编译逆向建模和参数化建模的目标，并清理构建产物。运行、补部署和打包命令目前适用于逆向建模桌面程序 `ReverseModeler`。**在工程根目录执行即可，不需要进入 `pythonProject`。**
 
 第一次使用，按 [首次配置与运行](#3-第一次使用) 操作；日常查阅见 [命令速查](#2-命令速查与帮助) 和 [各命令示例](#5-各命令的用法和示例)；交付程序见 [产物与发布包](#6-产物在哪怎样交付)。
 
@@ -54,7 +54,7 @@ python envBuild.py debug [--dry-run] [-h | --help]
 python envBuild.py release [--dry-run] [-h | --help]
 python envBuild.py clean [out | 3rd | out_3rd] [release | debug | release_debug] [--dry-run] [-h | --help]
 python envBuild.py clean {build | package | all} [--dry-run] [-h | --help]
-python envBuild.py compile [release | debug | release_debug] [--target {ReverseModeler | ReverseServiceTests}] [--jobs <数量>] [--rebuild] [--fresh] [--dry-run] [-h | --help]
+python envBuild.py compile [release | debug | release_debug] [--target {ReverseModeler | ReverseServiceTests | ParametricCommands | ParametricCommandTests}] [--jobs <数量>] [--rebuild] [--fresh] [--dry-run] [-h | --help]
 python envBuild.py prepareRun [release | debug | release_debug] [--dry-run] [-h | --help]
 python envBuild.py package [release | debug | release_debug] [--dry-run] [-h | --help]
 python envBuild.py packageAll [release | debug | release_debug] [--jobs <数量>] [--rebuild] [--fresh] [--dry-run] [-h | --help]
@@ -67,7 +67,7 @@ python envBuild.py packageAll [release | debug | release_debug] [--jobs <数量>
 | `debug` | 用 CDB 调试已有 Debug 主程序 | 否 |
 | `release` | 运行已有 Release 主程序 | 否 |
 | `clean` | 按类别清理产物 | 否 |
-| `compile` | 配置、编译，自动部署运行依赖 | 是，默认增量 |
+| `compile` | 配置并编译所选目标，按目标部署运行依赖 | 是，默认增量 |
 | `prepareRun` | 为已有程序补齐完整运行环境 | 否 |
 | `package` | 将已有主程序及依赖打成 ZIP | 否 |
 | `packageAll` | 编译主程序、部署、打包 | 是，默认增量 |
@@ -254,12 +254,14 @@ python envBuild.py init
 
 ### 5.3 compile：编译与自动部署
 
-先运行 CMake 配置，再编译所选模式。默认编译主程序 `ReverseModeler` 和单元测试程序 `ReverseServiceTests`，**不会运行单元测试**。编译主程序后会自动部署其 DLL、Qt 插件、OCCT 资源等；部署失败时整个命令返回失败。
+先运行 CMake 配置，再编译所选模式。省略 `--target` 时编译全部默认目标，包括逆向建模桌面程序、参数化建模命令库和测试程序，**不会运行单元测试**。默认构建通过 CMake 的 `runtime_ready` 核对桌面程序的运行依赖。单独编译可执行目标会核对该目标的部署清单，即使没有重新链接也会补齐缺失的依赖。静态库无需部署。部署失败时整个命令返回失败。
 
 | 参数 | 什么时候用 | 效果 |
 |---|---|---|
 | `--target ReverseModeler` | 只需要桌面主程序 | 仅编译主程序并部署其运行环境 |
-| `--target ReverseServiceTests` | 只需要单元测试程序 | 仅编译测试程序并部署其运行依赖，不构建或启动 GUI |
+| `--target ReverseServiceTests` | 测试逆向建模 | 编译测试程序并部署其运行依赖 |
+| `--target ParametricCommands` | 开发参数化建模命令 | 编译命令静态库及其依赖 |
+| `--target ParametricCommandTests` | 测试参数化建模命令 | 编译命令测试程序并部署其运行依赖 |
 | `--jobs 8` | 希望指定并行任务数 | 本次使用 8 个并行任务，覆盖配置文件；必须是正整数 |
 | `--rebuild` | 希望清理旧编译产物后重新编译 | 清理所选模式后编译，保留 SDK 和已完成的发布 ZIP |
 | `--fresh` | 更换 SDK，或需要重建 CMake 配置缓存 | 更新 Debug/Release 共用的配置缓存，不等于清理全部编译产物 |
@@ -275,8 +277,12 @@ python envBuild.py compile release --target ReverseModeler --jobs 8
 # 编译 Debug 主程序
 python envBuild.py compile debug --target ReverseModeler
 
-# 仅编译 Debug 单元测试程序
+# 仅编译 Debug 逆向建模单元测试程序
 python envBuild.py compile debug --target ReverseServiceTests
+
+# 编译参数化建模命令库或其测试程序
+python envBuild.py compile release --target ParametricCommands
+python envBuild.py compile release --target ParametricCommandTests
 
 # 两个模式分别编译
 python envBuild.py compile release_debug
@@ -288,7 +294,7 @@ python envBuild.py compile release --rebuild
 python envBuild.py compile release --fresh --dry-run
 ```
 
-`--target` 一次选择一个目标；省略时编译默认全部目标。`--jobs`、`--rebuild`、`--fresh` 可组合。单元测试目标会部署自身所需运行依赖，具体测试运行方法见 [测试程序说明](../tests/README.md)。
+`--target` 一次选择一个目标，CMake 会同时构建它的依赖。`--jobs`、`--rebuild`、`--fresh` 可组合。测试运行方法见 [测试程序说明](../tests/README.md)。
 
 即使只编译主程序，当前工程在 CMake 配置阶段仍会查找 Google Test，因此 SDK 也需要包含它。
 

@@ -1,9 +1,12 @@
-﻿/* 文件描述：内建 rm 模块：严格转换 Python 类型，在命令线程同步使用库 A。 */
-#include "commands/PythonRuntime.h"
+﻿/* 文件描述：内建 rm 模块严格转换 Python 类型，在命令线程同步调用当前宿主的命令管理器。 */
 #include <cmath>
+
 #include <pybind11/embed.h>
+
+#include "commandRuntime/PythonRuntime.h"
+
 namespace py = pybind11;
-namespace reverse
+namespace rm
 {
 namespace
 {
@@ -169,4 +172,4 @@ PYBIND11_EMBEDDED_MODULE(rm, module, py::mod_gil_not_used())
         return line ? *line + "\n" : std::string{};
     });
 }
-} // namespace reverse
+} // namespace rm

@@ -1,0 +1,25 @@
+rm_module(name='parameter', summary='参数化建模会话参数')
+
+rm_define(
+    name='set',
+    summary='设置当前会话中的数值参数',
+    usage='parameter.set <name> --value <number>',
+    description='首次设置时创建参数，再次设置同名参数时更新其值。',
+    params=[
+        {'name': 'name', 'binding': 'positional', 'position': 1, 'type': 'string',
+         'required': True, 'min_size': 1, 'description': '非空参数名'},
+        {'name': 'value', 'binding': 'option', 'option': '--value', 'type': 'float',
+         'required': True, 'description': '有限数值'},
+    ],
+    returns={'type': 'float', 'description': '设置后的参数值'},
+    examples=['parameter.set width --value 120.5', 'rm.execute("parameter.set", "width", value=120.5)'],
+)
+
+rm_define(
+    name='list',
+    summary='查询当前会话中的所有参数',
+    usage='parameter.list',
+    params=[],
+    returns={'type': 'object', 'description': '参数名到数值的映射'},
+    examples=['parameter.list', 'parameters = rm.execute("parameter.list")'],
+)

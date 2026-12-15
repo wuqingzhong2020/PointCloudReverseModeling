@@ -12,42 +12,26 @@
 #include <sstream>
 #include <thread>
 #include <utility>
-#ifdef _WIN32
-#include <Windows.h>
-#endif
 #include "CommandModules.h"
 #include "commands/CommandBindings.h"
-#include "commands/CommandFeedback.h"
+#include "commands/CommandDetails.h"
+#include "commandRuntime/CommandFeedback.h"
 #include "commands/CommandService.h"
 #include "commands/ApplicationLog.h"
 #include <QDateTime>
 #include <QThread>
-#include "commands/MacroRecorder.h"
+#include "commandRuntime/MacroRecorder.h"
 #include "commands/ReplayJournal.h"
 #include "commands/ProjectOperations.h"
 #include "commands/TaskOutput.h"
-#include "commands/PythonRuntime.h"
+#include "commandRuntime/PythonRuntime.h"
 #include "geometry/Geometry.h"
 
 namespace reverse
 {
 namespace
 {
-std::filesystem::path executableDirectory()
-{
-#ifdef _WIN32
-    std::wstring buffer(32768, L'\0');
-    const auto count = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
-    if (count == 0 || count == buffer.size())
-    {
-        throw std::runtime_error("Cannot locate executable directory");
-    }
-    buffer.resize(count);
-    return std::filesystem::path(buffer).parent_path();
-#else
-    return std::filesystem::read_symlink("/proc/self/exe").parent_path();
-#endif
-}
+constexpr auto exportExitMessage = "STEP 与结果 JSON 已提交，正在退出。";
 } // namespace
 struct CommandService::Impl
 {
@@ -55,9 +39,9 @@ struct CommandService::Impl
     {
         std::string id;
         std::optional<std::uint64_t> revision;
-        std::function<rm::CommandResult(const rm::CommandContext &, PythonRuntime &)> run;
+        std::function<rm::CommandResult(const rm::CommandContext &, rm::PythonRuntime &)> run;
         std::stop_source cancellation;
-        std::optional<CommandText> uiCommand;
+        std::optional<rm::CommandText> uiCommand;
         bool exclusive{};
         std::string failureContext;
     };
@@ -85,17 +69,13 @@ struct CommandService::Impl
     ProjectOperations operations;
     TaskOutput taskOutput;
     rm::CommandManager manager;
-    MacroRecorder recorder;
+    rm::MacroRecorder recorder;
     RecordingState recording;
     CommandEnvironment environment;
     std::jthread worker;
 
     explicit Impl(CommandEnvironment env) : environment(std::move(env))
     {
-        if (environment.runtimeDirectory.empty())
-        {
-            environment.runtimeDirectory = executableDirectory();
-        }
         rmcmd::registerAllCommandModules(manager);
         registerApplicationCommandHandlers(manager, operations);
         manager.bindHandler(
@@ -261,7 +241,7 @@ struct CommandService::Impl
         try
         {
             const auto normalized = absoluteCommand(command);
-            const auto line = recordingLine(manager.definitions().at(normalized.name), normalized);
+            const auto line = rm::recordingLine(manager.definitions().at(normalized.name), normalized);
             if (line.find_first_of("\r\n") != std::string::npos)
                 throw std::runtime_error("命令参数含换行，无法完整记录当前会话");
             const bool wasComplete = journal.error().empty();
@@ -333,7 +313,7 @@ struct CommandService::Impl
             }
             if (wasRecording && context.output)
                 context.output("录制脚本已保存。\n");
-            result.message = "STEP 与结果 JSON 已提交，正在退出。";
+            result.message = exportExitMessage;
             std::lock_guard lock(mutex);
             submissionLocked = true;
             exitRequested.store(true);
@@ -346,7 +326,7 @@ struct CommandService::Impl
         return manager.execute(name, args, options, context);
     }
     std::string submit(std::string operation, std::optional<std::uint64_t> revision, decltype(Job::run) run,
-                       std::optional<CommandText> uiCommand = {}, bool exclusive = false,
+                       std::optional<rm::CommandText> uiCommand = {}, bool exclusive = false,
                        std::string failureContext = {})
     {
         std::lock_guard lock(mutex);
@@ -438,7 +418,7 @@ struct CommandService::Impl
         return context;
     }
 
-    static rm::CommandResult executeJob(Job &job, const rm::CommandContext &context, PythonRuntime &python)
+    static rm::CommandResult executeJob(Job &job, const rm::CommandContext &context, rm::PythonRuntime &python)
     {
         rm::CommandResult result;
         try
@@ -503,7 +483,7 @@ struct CommandService::Impl
         {
             // Only UI adapters enqueue echoes; console/Python calls already have their own transcript.
             uiEvents.push_back({job.id, std::move(job.uiCommand->native), std::move(job.uiCommand->python),
-                                commandFeedback(task.result), task.result.ok()});
+                                rm::commandFeedback(task.result), task.result.ok()});
             while (uiEvents.size() > 1024)
             {
                 uiEvents.pop_front();
@@ -531,7 +511,7 @@ struct CommandService::Impl
         active.clear();
     }
 
-    void run(Job &job, PythonRuntime &python)
+    void run(Job &job, rm::PythonRuntime &python)
     {
         const auto start = std::chrono::steady_clock::now();
         beginTask(job);
@@ -539,7 +519,7 @@ struct CommandService::Impl
         python.setInputReader([this, id = job.id, stop = context.stop] { return readInput(id, stop); });
         struct ClearInputReader
         {
-            PythonRuntime &python;
+            rm::PythonRuntime &python;
             ~ClearInputReader()
             {
                 python.setInputReader({});
@@ -549,7 +529,8 @@ struct CommandService::Impl
     }
     void loop()
     {
-        PythonRuntime python(manager, environment.runtimeDirectory, [this] { return exitRequested.load(); });
+        rm::PythonRuntime python(manager, environment.runtimeDirectory, [this] { return exitRequested.load(); },
+                                 {rm::ResultKind::Success, {}, exportExitMessage, {}, true});
         while (true)
         {
             Job job;
@@ -619,7 +600,7 @@ std::string CommandService::submitInitializeOutput(const std::filesystem::path &
     auto *state = impl_.get();
     const auto bytes = std::filesystem::absolute(directory).lexically_normal().u8string();
     const std::string path(reinterpret_cast<const char *>(bytes.data()), bytes.size());
-    auto echo = commandText(state->manager.definitions().at("project.set_output_dir"), {path}, {});
+    auto echo = rm::commandText(state->manager.definitions().at("project.set_output_dir"), {path}, {});
     return state->submit(
         "InitializeOutput", {}, [state, path](const auto &context, auto &)
         { return state->executeStartup("project.set_output_dir", {path}, {}, context); }, std::move(echo), true);
@@ -630,7 +611,7 @@ std::string CommandService::submitStartupImport(const std::filesystem::path &req
     const auto path = std::filesystem::absolute(requestedPath).lexically_normal();
     const auto bytes = path.u8string();
     const std::string value(reinterpret_cast<const char *>(bytes.data()), bytes.size());
-    auto echo = commandText(state->manager.definitions().at("cloud.import"), {value}, {});
+    auto echo = rm::commandText(state->manager.definitions().at("cloud.import"), {value}, {});
     return state->submit(
         "StartupImport", {},
         [state, path, value](const auto &context, auto &)
@@ -659,7 +640,7 @@ std::string CommandService::submitStartupImport(const std::filesystem::path &req
 std::string CommandService::submitExportAndExit(std::uint64_t expectedRevision)
 {
     auto *state = impl_.get();
-    auto echo = commandText(state->manager.definitions().at("project.export_and_exit"), {}, {});
+    auto echo = rm::commandText(state->manager.definitions().at("project.export_and_exit"), {}, {});
     return state->submit(
         "ExportAndExit", expectedRevision, [state](const auto &context, auto &)
         { return state->manager.execute("project.export_and_exit", {}, {}, context); }, std::move(echo), true);
@@ -779,7 +760,7 @@ std::string CommandService::submitDirectPlateEdit(const PlateEdit &request, std:
                                  throw;
                              }
                              const auto args = plateEditArguments(prepared);
-                             const auto echo = commandText(state->manager.definitions().at(name), {}, args);
+                             const auto echo = rm::commandText(state->manager.definitions().at(name), {}, args);
                              {
                                  std::lock_guard lock(state->mutex);
                                  state->activeUiTask = state->active;
@@ -790,7 +771,7 @@ std::string CommandService::submitDirectPlateEdit(const PlateEdit &request, std:
                              {
                                  std::lock_guard lock(state->mutex);
                                  state->uiEvents.push_back(
-                                     {state->active, echo.native, echo.python, commandFeedback(result), result.ok()});
+                                     {state->active, echo.native, echo.python, rm::commandFeedback(result), result.ok()});
                              }
                              return result;
                          });
@@ -1019,7 +1000,7 @@ std::shared_ptr<const Model> CommandService::takeEdgePreview(const std::string &
 std::string CommandService::submitLine(std::string line)
 {
     auto *state = impl_.get();
-    return state->submit("Command", {}, [line = std::move(line)](const auto &context, PythonRuntime &python)
+    return state->submit("Command", {}, [line = std::move(line)](const auto &context, rm::PythonRuntime &python)
                          { return python.executeConsole(line, context); });
 }
 std::string CommandService::submitCommandArguments(std::vector<std::string> arguments)
@@ -1031,7 +1012,7 @@ std::string CommandService::submitCommandArguments(std::vector<std::string> argu
                          [state, arguments = std::move(arguments)](const auto &context, auto &)
                          {
                              if (context.output)
-                                 context.output(commandExecutionEcho(commandArgumentsText(arguments)));
+                                 context.output(rm::commandExecutionEcho(rm::commandArgumentsText(arguments)));
                              return state->manager.executeArgv(arguments, context);
                          });
 }
@@ -1039,7 +1020,7 @@ std::string CommandService::submitUiCommand(std::string name, rm::Array position
                                             std::optional<std::uint64_t> revision)
 {
     auto *state = impl_.get();
-    auto echo = commandText(state->manager.definitions().at(name), positional, options);
+    auto echo = rm::commandText(state->manager.definitions().at(name), positional, options);
     return state->submit(
         name, revision,
         [state, name, positional = std::move(positional), options = std::move(options)](const auto &context, auto &)
@@ -1059,18 +1040,18 @@ std::vector<UiCommandEvent> CommandService::takeUiCommandEvents()
 }
 std::string CommandService::submitPython(std::string code)
 {
-    return impl_->submit("Python", {}, [code = std::move(code)](const auto &context, PythonRuntime &python)
+    return impl_->submit("Python", {}, [code = std::move(code)](const auto &context, rm::PythonRuntime &python)
                          { return python.execute(code, context); });
 }
 std::string CommandService::submitPythonLine(std::string line)
 {
-    return impl_->submit("PythonConsole", {}, [line = std::move(line)](const auto &context, PythonRuntime &python)
+    return impl_->submit("PythonConsole", {}, [line = std::move(line)](const auto &context, rm::PythonRuntime &python)
                          { return python.execute(line, context, true); });
 }
 std::string CommandService::resetPythonConsole()
 {
     return impl_->submit("PythonConsoleReset", {},
-                         [](const auto &, PythonRuntime &python)
+                         [](const auto &, rm::PythonRuntime &python)
                          {
                              python.resetConsole();
                              return rm::CommandResult{rm::ResultKind::Success, {}, {}, {}, false};
@@ -1107,7 +1088,7 @@ std::string CommandService::submitStartRecording(const std::filesystem::path &pa
                                  const auto prefix = state->journal.prefix(); // 先校验完整性与大小，再打开/覆盖文件。
                                  if (context.stop.stop_requested())
                                      return rm::CommandResult::error("cancelled", "录制任务已取消。");
-                                 result = state->recorder.start(path, overwrite);
+                                 result = state->recorder.start(path, overwrite, ReplayJournal::scriptHeader);
                                  opened = result.ok();
                                  if (opened)
                                  {
@@ -1156,35 +1137,9 @@ std::string CommandService::submitScriptFile(const std::filesystem::path &path, 
     const auto absolutePath = std::filesystem::absolute(path).lexically_normal();
     return state->submit(
         "ExecuteScript", {},
-        [path = absolutePath, arguments = std::move(arguments)](const auto &context, PythonRuntime &python)
+        [path = absolutePath, arguments = std::move(arguments)](const auto &context, rm::PythonRuntime &python)
         {
-            std::ifstream file(path, std::ios::binary | std::ios::ate);
-            if (!file)
-            {
-                return rm::CommandResult::error("script_open_failed", "无法读取脚本文件。");
-            }
-            const auto length = file.tellg();
-            constexpr std::streamoff limit = 64 * 1024 * 1024;
-            if (length < 0 || length > limit)
-            {
-                return rm::CommandResult::error("script_size_limit", "脚本读取失败或超过 64 MiB。");
-            }
-            std::string code(static_cast<std::size_t>(length), '\0');
-            file.seekg(0);
-            if (!file.read(code.data(), static_cast<std::streamsize>(code.size())))
-            {
-                return rm::CommandResult::error("script_read_failed", "脚本未能完整读取。");
-            }
-            // Execute a fixed snapshot, even if this is the current recording file.
-            // Commands appended during execution must not extend this run's input.
-            file.close();
-            if (context.stop.stop_requested())
-            {
-                return rm::CommandResult::error("cancelled", "脚本任务已取消。");
-            }
-            const auto utf8 = path.u8string();
-            return python.executeScript(
-                code, context, std::string(reinterpret_cast<const char *>(utf8.data()), utf8.size()), arguments);
+            return python.executeScriptFile(path, context, arguments);
         });
 }
 bool CommandService::cancel(const std::string &id)

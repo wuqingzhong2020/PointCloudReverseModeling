@@ -1,6 +1,14 @@
-# ReverseServiceTests
+# 建模软件测试
 
-C++20 / Google Test 单元测试程序，包含点云、逐板识别与镜像、几何和异步服务检查。`tests` 与 `ReverseModeling` 是由仓库根 CMake 入口加载的两个子项目；测试直接编译 `ReverseModeling` 中的服务和几何源码，与桌面程序共享同一份实现。
+根 CMake 入口按启用的产品创建测试程序。共享工具通过 `CommandGeneratorUnitTests` 和 `EnvBuildUnitTests` 验证。
+
+| 测试程序 | 覆盖内容 |
+|---|---|
+| `ReverseServiceTests` | 与桌面程序链接同一个 `ReverseModelingServices`，覆盖点云、几何、异步服务和命令脚本 |
+| `ParametricCommandTests` | 链接 `ParametricCommands`，验证会话参数、命令隔离、帮助、原生与内建 Python 的一致性 |
+| `WorkbenchDockTests` | Qt/ADS 停靠窗口专项 |
+
+单独运行参数化测试可用 `ctest --preset windows-release -R "^ParametricCommandTests$"`。命令运行时默认从可执行文件所在目录加载部署的 `python/`。独立配置见[参数化建模](../ParametricModeling/README.md#独立构建)。
 
 停靠窗口专项为独立的 `WorkbenchDockTests` 目标，加载实际工作台 QSS，使用 Qt/ADS 验证右侧及底部初始布局、底部标签切换、自动隐藏/固定两种状态、统一图钉提示、点击标签固定展开、外部点击不收起、左右及底部各自只有一个可见窗口、编辑状态保留及布局恢复。还检查常驻 Qt 标签的数量、顺序、位置和高亮在展开/收起/恢复后保持一致，菜单与标签选择同步，以及同侧内容反复切换、侧边与底部同时固定时三维视图和命令面板让位、拖动尺寸与小窗口缩放、手动收起及恢复布局。构建后运行 `ctest --test-dir build/vc143-cpp20 -C Release -R ^WorkbenchDockTests$ --output-on-failure`；CTest 自动设置 offscreen 平台及 SDK 插件目录，不改动正式程序的布局配置。直接运行 EXE 时需自行设置 `QT_QPA_PLATFORM=offscreen` 和 `QT_QPA_PLATFORM_PLUGIN_PATH`。运行库沿用同目录已部署的主程序/测试依赖，或使用 SDK 的 DLL 搜索路径。
 
@@ -9,7 +17,7 @@ C++20 / Google Test 单元测试程序，包含点云、逐板识别与镜像、
 1. 打开仓库根目录的 `CMakeLists.txt`。
 2. 选择 `Windows / Qt desktop + Google Test / MSVC v143 / C++20` 预设；若依赖安装位置不同，在 CMake 配置中覆盖预设默认的 `CMAKE_PREFIX_PATH`。
 3. 配置运行环境的依赖 DLL 搜索路径，例如将依赖的 `bin` 目录加入 `PATH`；Debug 和 Release 需要各自匹配的 DLL。
-4. 选择 `ReverseServiceTests` 构建并运行，或通过测试面板运行 Google Test 用例。
+4. 选择 `ReverseServiceTests` 或 `ParametricCommandTests` 构建并运行，或通过测试面板运行 Google Test 用例。
 
 仓库只保留根目录的一个 `CMakePresets.json`，主程序和测试程序共用 CMake 配置及依赖搜索路径。
 
@@ -19,7 +27,7 @@ C++20 / Google Test 单元测试程序，包含点云、逐板识别与镜像、
 
 ```powershell
 cmake --preset vc143-cpp20
-cmake --build --preset windows-release --target ReverseServiceTests
+cmake --build --preset windows-release
 ctest --preset windows-release
 ```
 
@@ -29,7 +37,7 @@ ctest --preset windows-release
 
 全部第三方依赖（包括 Google Test）统一由仓库根的 `cmake/Dependencies.cmake` 查找。若找不到 `GTestConfig.cmake`，检查 `CMAKE_PREFIX_PATH` 是否包含 Google Test 的安装前缀，或将 `GTest_DIR` 设置为实际包含该文件的目录。
 
-测试专用文件在 `tests.cmake` 中维护，通过 `RM_SOURCES` 和 `RM_HEARDERS` 追加；公共服务文件由 `../ReverseModeling/ReverseModeling.cmake` 汇总。测试程序的 `CMakeLists.txt` 分别包含这两份清单，并设置自己的头文件搜索目录、公共链接库和专用的 `GTest::gtest_main`。
+逆向建模测试文件在 `tests.cmake` 中维护。`ReverseServiceTests` 链接 `ReverseModelingServices` 和 `GTest::gtest_main`，参数化测试独立链接 `ParametricCommands` 和 `GTest::gtest_main`。
 
 
 T 排专项测试：`ReverseServiceTests.exe --gtest_filter=TBarRecognition.*`。用尺寸已知的合成点云验证直/斜板、异形槽口、地面/台架过滤、多工件、未定厚观测面、参数和取消、撤销重做、命令重放与 STEP 回读。用户样例生成器与尺寸说明见[主业务指南](../ReverseModeling/README.md#t-排点云重建)。
@@ -56,7 +64,7 @@ STEP/CWRM 板厚测试：`ReverseServiceTests.exe --gtest_filter=PlateThickness*
 
 `EditorActionPolicy.*` 不启动窗口，验证各工具的互斥动作、组合限制、点云选择条件和空闲状态恢复；`PointModelingUi.*` 使用真实 Qt 控件验证选面、框选、预览、应用、源数据替换后的退出，以及应用日志中剖视前后点数和预览结果。日志测试使用临时目录。`ModelPresentation.*` 验证重建网格不修改旧模型的 OCCT 拓扑、局部/世界边界语义及重复重建的体积和网格一致性。
 
-命令生成器测试由 CTest 使用 `RM_CODEGEN_PYTHON` 运行；也可执行 `build/codegen-python/Scripts/python.exe -B tests/commandManager/test_generator.py`。构建环境须包含既有 Jinja2 依赖。测试包括只规划不写入、损坏所有权清单、未托管文件保护、只读检查与完整 CMake 源文件清单，以及部分模块更新和废弃文件清理。
+命令生成器测试由 CTest 使用 `RM_CODEGEN_PYTHON` 运行；也可执行 `build/codegen-python/Scripts/python.exe -B tests/commandManager/test_generator.py`。构建环境须包含既有 Jinja2 依赖。测试包括只规划不写入、损坏所有权清单、未托管文件保护、只读检查与完整 CMake 源文件清单，部分模块更新、废弃文件清理和产品命名空间隔离。
 
 ## 功能覆盖索引
 

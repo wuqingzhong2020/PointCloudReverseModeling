@@ -1,5 +1,5 @@
 reference/*
-build*
+build*/
 output*
 .vscode
 .qtcreator

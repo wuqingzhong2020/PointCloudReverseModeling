@@ -1,8 +1,8 @@
 ﻿/* 文件描述：固定线程 FIFO、Python 类型桥接、宏回放与取消的产品适配单元测试。 */
 #include "commands/CommandBindings.h"
 #include "commands/CommandService.h"
-#include "commands/CommandFeedback.h"
-#include "commands/CommandScript.h"
+#include "commandRuntime/CommandFeedback.h"
+#include "commandRuntime/CommandScript.h"
 #include "geometry/Geometry.h"
 #include "CommandModules.h"
 #include <chrono>
@@ -98,12 +98,12 @@ TEST(UiCommandEcho, QuotedPathsOptionAliasesAndNestedValuesRoundtrip)
     for (const auto &path : {std::string("D:\\目录 名\\O'Brien.pcd"), std::string("--help"),
                              std::string("D:\\trailing space\\"), std::string("a'\" b\\'\".pcd")})
     {
-        const auto text = reverse::commandText(definition, {path}, {});
+        const auto text = rm::commandText(definition, {path}, {});
         const auto parsed = manager.validateLine(text.native);
         ASSERT_TRUE(parsed.command) << text.native << ": " << parsed.result.message;
         EXPECT_EQ(parsed.command->arguments.at("path").as<std::string>(), path);
     }
-    const auto text = reverse::commandText(manager.definitions().at("model.reconstruct"), {},
+    const auto text = rm::commandText(manager.definitions().at("model.reconstruct"), {},
                                            {{"end_tolerance", 12.125}, {"mirror", false}});
     EXPECT_NE(text.native.find("--end-tolerance 12.125"), std::string::npos);
     const auto parsed = manager.validateLine(text.native);
@@ -815,7 +815,7 @@ TEST(CommandScripts, StreamsBeforeHandlerAndCancelsBetweenCommandsOnSameThread)
             cancellation.request_stop();
         }
     };
-    const auto result = reverse::executeCommandScript(manager, "test.step\ntest.step\n", context);
+    const auto result = rm::executeCommandScript(manager, "test.step\ntest.step\n", context);
     EXPECT_EQ(calls, 1);
     EXPECT_EQ(result.code, "cancelled");
     EXPECT_TRUE(result.committed);
@@ -839,13 +839,13 @@ TEST(CommandScripts, ReportsSyntaxErrorsWithPhysicalLineNumbersWithoutExecutingL
         std::string output;
         rm::CommandContext context;
         context.output = [&](std::string_view message) { output += message; };
-        const auto result = reverse::executeCommandScript(manager, "# header\n\n" + line + "\nhelp", context);
+        const auto result = rm::executeCommandScript(manager, "# header\n\n" + line + "\nhelp", context);
         EXPECT_EQ(result.code, code) << result.message;
         EXPECT_TRUE(result.message.starts_with("第 3 行："));
         EXPECT_FALSE(result.committed);
         EXPECT_EQ(output.find("// help"), std::string::npos);
     }
-    EXPECT_EQ(reverse::executeCommandScript(manager, "# 空脚本\r\n\n", {}).message, "脚本执行完成，共 0 条命令。");
+    EXPECT_EQ(rm::executeCommandScript(manager, "# 空脚本\r\n\n", {}).message, "脚本执行完成，共 0 条命令。");
 }
 TEST(CommandMacros, ExecutingCurrentRecordingFileUsesOnlyItsExistingCommands)
 {
@@ -1150,19 +1150,19 @@ TEST(CommandFeedback, NativeMutationIsBriefQueryAndHelpRemainExplicit)
     CloudFixture file;
     reverse::CommandService service({{}, file.directory / "log"});
     const auto blank = finished(service, service.submitLine(" \t "));
-    EXPECT_TRUE(reverse::commandFeedback(blank.result).empty());
+    EXPECT_TRUE(rm::commandFeedback(blank.result).empty());
     EXPECT_TRUE(blank.output.empty());
     const auto imported = finished(service, service.submitLine("cloud.import " + rm::formatValue(file.utf8())));
     ASSERT_TRUE(imported.result.ok()) << imported.message;
-    EXPECT_EQ(reverse::commandFeedback(imported.result), "已导入点云，共 8 点。");
+    EXPECT_EQ(rm::commandFeedback(imported.result), "已导入点云，共 8 点。");
     EXPECT_NE(imported.output.find("原始点 8；无效点 0；当前点 8"), std::string::npos);
     EXPECT_EQ(imported.output.find("canUndoCloud"), std::string::npos);
     EXPECT_EQ(reverse::commandJson(imported.result.value).at("revision"), 1);
     const auto query = finished(service, service.submitLine("project.snapshot"));
-    EXPECT_NE(reverse::commandFeedback(query.result).find("\"cloud\""), std::string::npos);
+    EXPECT_NE(rm::commandFeedback(query.result).find("\"cloud\""), std::string::npos);
     const auto help = finished(service, service.submitLine("help cloud.import"));
     EXPECT_EQ(help.result.kind, rm::ResultKind::Help);
-    EXPECT_NE(reverse::commandFeedback(help.result).find("用法"), std::string::npos);
+    EXPECT_NE(rm::commandFeedback(help.result).find("用法"), std::string::npos);
     std::ifstream log(file.directory / "log/commands.log");
     const std::string contents((std::istreambuf_iterator<char>(log)), std::istreambuf_iterator<char>());
     EXPECT_NE(contents.find("cloud.import [ok]"), std::string::npos);
@@ -1290,8 +1290,8 @@ TEST(StartupExecution, NativeArgvKeepsChinesePathAndCommandOptions)
     ASSERT_TRUE(imported.result.ok()) << imported.message;
     ASSERT_NE(service.project().cloud, nullptr);
     EXPECT_EQ(service.project().cloud->points.size(), 8);
-    EXPECT_TRUE(imported.output.starts_with(reverse::commandExecutionEcho(
-        reverse::commandArgumentsText({"cloud.import", file.utf8()}))));
+    EXPECT_TRUE(imported.output.starts_with(rm::commandExecutionEcho(
+        rm::commandArgumentsText({"cloud.import", file.utf8()}))));
     EXPECT_EQ(finished(service, service.submitCommandArguments({"cloud.import", "--help"})).result.kind, rm::ResultKind::Help);
     const auto invalid = finished(service, service.submitCommandArguments({"cloud.import", file.utf8(), "--unit", "wrong"}));
     EXPECT_EQ(invalid.errorCode, "unknown_option");
@@ -1463,7 +1463,7 @@ TEST(CommandTranscript, UiAndTypedReconstructionHaveIdenticalInputExecutionAndRe
         ASSERT_EQ(events.size(), 3u);
         ASSERT_EQ(events.front().kind, reverse::UiCommandEventKind::Started);
         command = events.front().commandLine;
-        uiTranscript = reverse::commandExecutionEcho(command, true);
+        uiTranscript = rm::commandExecutionEcho(command, true);
         for (const auto &event : events)
         {
             if (event.kind == reverse::UiCommandEventKind::Output) uiTranscript += event.message;
@@ -1474,7 +1474,7 @@ TEST(CommandTranscript, UiAndTypedReconstructionHaveIdenticalInputExecutionAndRe
     ASSERT_TRUE(finished(service, service.submitImport(file.path)).result.ok());
     const auto typed = finished(service, service.submitLine(command));
     ASSERT_TRUE(typed.result.ok()) << typed.message;
-    const auto typedTranscript = "rm> " + command + '\n' + typed.output + reverse::commandFeedback(typed.result) + '\n';
+    const auto typedTranscript = "rm> " + command + '\n' + typed.output + rm::commandFeedback(typed.result) + '\n';
     EXPECT_EQ(uiTranscript, typedTranscript);
     EXPECT_TRUE(typedTranscript.starts_with("rm> " + command + "\n// " + command + '\n'));
     EXPECT_EQ(typedTranscript.find("// " + command, typedTranscript.find("// " + command) + 1), std::string::npos);

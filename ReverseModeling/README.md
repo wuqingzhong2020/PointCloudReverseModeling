@@ -2,31 +2,36 @@
 
 本项目是基于 C++20、Qt Widgets 和 OCCT 的点云辅助逆向建模桌面应用。主要流程是：导入 PCD 点云，识别可观测板件的位置和厚度，生成单侧模型，再进行偏差计算和 STEP 导出。底板按两侧板识别厚度的最大值估算，缺少侧板依据时保留底部观测面；桌面重建入口固定使用点云板件识别。
 
-工程包含两个可执行程序：
+逆向建模的主要入口如下。参数化建模的接入方式见[独立产品目录](../ParametricModeling/README.md)。
 
 | 程序 | 职责 | CMake 入口 |
 |---|---|---|
 | `ReverseModeler` | 桌面交互、点云与模型显示、建模操作 | [主程序 CMakeLists.txt](CMakeLists.txt) |
 | `ReverseServiceTests` | 使用 Google Test 检查几何与命令服务 | [测试程序 CMakeLists.txt](../tests/CMakeLists.txt) |
 
-开发时打开仓库根目录的 [CMakeLists.txt](../CMakeLists.txt)。两个程序直接编译同一份业务源码，工程内部不生成独立业务库。
+开发时打开仓库根目录的 [CMakeLists.txt](../CMakeLists.txt)。两个程序都链接 `ReverseModelingServices`，其中包含逆向建模的数据、算法和业务命令。跨产品的命令解析、生成、Python 运行和宏录制见[共享命令运行时](../Shared/README.md)。
 
 ## 目录与代码入口
 
 ```text
 PointCloudReverseModeling/
-├── CMakeLists.txt               # 总入口，加载两个子项目
+├── CMakeLists.txt               # 总入口，选择产品并加载共享目标和测试
 ├── CMakePresets.json            # 全仓库唯一的构建预设
 ├── cmake/
 │   ├── common.cmake             # C++ 标准、运行时与输出目录
 │   ├── CompilerOptions.cmake    # 自有目标严格告警与第三方头文件隔离
-│   └── Dependencies.cmake       # 全部第三方库查找与公共链接库
+│   ├── CommandGeneration.cmake # 按产品生成命令描述和文档
+│   └── Dependencies.cmake       # 按启用产品查找第三方库
+├── commandManager/             # C++20 命令定义、校验和分发
+├── Shared/commandRuntime/      # 内建 Python 和脚本通用能力
 ├── ReverseModeling/
 │   ├── CMakeLists.txt           # 主程序文件清单、头文件搜索目录和链接库
 │   ├── ReverseModeling.cmake    # 汇总 core、geometry、commands 的公共文件
 │   ├── main.cpp                # QApplication 与 MainWindow 入口
 │   ├── core/                   # 点云、参数、网格和结果的数据类型
 │   ├── geometry/               # 点云读取、PCA、建模、STEP 与偏差算法
+│   ├── commandDefinitions/     # 逆向建模模块清单和声明
+│   ├── execCommonds/           # 生成的 rmcmd 命令描述
 │   ├── commands/               # 异步命令、工程状态与 JSON
 │   ├── workbench/              # Qt 窗口与 OCCT 视口
 │   └── examples/               # 参数格式示例
@@ -195,7 +200,7 @@ flowchart LR
 
 应用图标独立于工具栏图标：自有 [ReverseModeler.svg](workbench/resources/app/ReverseModeler.svg) 用紫色采样点过渡到青蓝实体表达点云逆向建模。生成的 ICO 包含 16、20、24、32、40、48、64、128、256 像素九个尺寸，Qt 全局窗口图标与 Windows EXE 的 RC 资源共用此文件；Windows 启动前设置稳定的进程 AppUserModelID，主窗口首次显示前同时指定窗口 AppUserModelID、任务栏图标资源、显示名与重新启动命令，避免只更新标题栏而遗漏任务栏分组图标。路径从当前运行的 EXE 动态取得，不写死开发目录；窗口销毁前清除所设置的 Shell 属性。CMake 编译、安装和打包自动带上嵌入图标，运行时不读取外部图片。修改 SVG 后，在仓库根目录执行 `python pythonProject/generate_app_icon.py --inkscape "<Inkscape 安装目录>/bin/inkscape.com"` 更新 ICO 和预览 PNG。Inkscape 仅用于维护美术资源，不属于正常构建或运行依赖。
 
-[Dependencies.cmake](../cmake/Dependencies.cmake) 统一查找 `SARibbonBar 2.8.0` 和 `qtadvanceddocking-qt6 4.5.0`。[主程序 CMakeLists.txt](CMakeLists.txt) 仅为 `ReverseModeler` 链接 `SARibbonBar::SARibbonBar` 与 `ads::qtadvanceddocking-qt6`，并启用 `AUTOMOC`/`AUTORCC`；两个 UI 库不加入 `RM_COMMON_LIBRARIES` 或服务测试目标。继续通过安装前缀消费匹配的 SDK，不引入第三方源码构建。运行时 DLL、Qt 插件和 OCCT 资源要求见[根 README](../README.md#构建与运行)，正式分发需保留所用库的许可证文件。
+[Dependencies.cmake](../cmake/Dependencies.cmake) 统一查找 `SARibbonBar 2.8.0` 和 `qtadvanceddocking-qt6 4.5.0`。[主程序 CMakeLists.txt](CMakeLists.txt) 为 `ReverseModeler` 链接 `SARibbonBar::SARibbonBar` 与 `ads::qtadvanceddocking-qt6`，并启用 `AUTOMOC`/`AUTORCC`。测试目标按需链接 ADS，`ReverseModelingServices` 和共享命令库均不依赖这两个 UI 库。继续通过安装前缀消费匹配的 SDK，不引入第三方源码构建。运行时 DLL、Qt 插件和 OCCT 资源要求见[根 README](../README.md#构建与运行)，正式分发需保留所用库的许可证文件。
 
 ## 修改代码与添加文件
 
@@ -206,7 +211,7 @@ list(APPEND RM_SOURCES "${CMAKE_CURRENT_LIST_DIR}/Example.cpp")
 list(APPEND RM_HEARDERS "${CMAKE_CURRENT_LIST_DIR}/Example.h")
 ```
 
-`RM_HEARDERS` 是当前工程约定的变量名称。两个程序的 `CMakeLists.txt` 分别初始化文件清单并创建目标；公共文件由 [ReverseModeling.cmake](ReverseModeling.cmake) 汇总。主程序专用的 `main.cpp`、`workbench` 和测试专用的 `tests.cmake`，分别在对应程序的 `CMakeLists.txt` 中加入。
+`RM_HEARDERS` 是当前工程约定的变量名称。[ReverseModeling.cmake](ReverseModeling.cmake) 汇总 `ReverseModelingServices` 的文件。主程序专用的 `main.cpp`、`workbench` 和测试专用的 `tests.cmake`，分别在对应程序的 `CMakeLists.txt` 中加入。
 
 | 修改内容 | 维护位置 |
 |---|---|
@@ -215,12 +220,12 @@ list(APPEND RM_HEARDERS "${CMAKE_CURRENT_LIST_DIR}/Example.h")
 | 板件厚度及站位识别 | `geometry/PlateRecognition.cpp` |
 | 界面与显示 | `workbench/` 及 `workbench.cmake` |
 | 新增公共模块 | 新建同名 `.cmake`，由 `ReverseModeling.cmake` 包含 |
-| 新增第三方依赖 | 在 `Dependencies.cmake` 查找；公共链接库加入 `RM_COMMON_LIBRARIES`，程序专用库在对应 `CMakeLists.txt` 链接 |
+| 新增第三方依赖 | 在 `Dependencies.cmake` 中按产品查找，在使用它的目标上链接 |
 | 新增测试 | `tests/service_tests.cpp`；新增测试文件时逐个加入 `tests/tests.cmake` |
 
 ## 单元测试
 
-测试程序位于独立的 [tests/](../tests/) 目录，直接编译公共服务实现。现有用例覆盖单位、点云属性、逐板识别、缺测厚度、镜像、几何与偏差、取消及异常输入，以及服务版本控制、失败保留和 STEP/JSON 往返。配置、构建与运行方式见 [测试程序说明](../tests/README.md)；工程整体环境与运行说明见 [根 README](../README.md)。
+测试程序位于独立的 [tests/](../tests/) 目录，链接 `ReverseModelingServices`。现有用例覆盖单位、点云属性、逐板识别、缺测厚度、镜像、几何与偏差、取消及异常输入，以及服务版本控制、失败保留和 STEP/JSON 往返。配置、构建与运行方式见 [测试程序说明](../tests/README.md)；工程整体环境与运行说明见 [根 README](../README.md)。
 
 ## 当前能力边界
 

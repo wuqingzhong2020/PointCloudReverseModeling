@@ -9,7 +9,7 @@
 #include "core/Types.h"
 #include "geometry/ModelTransform.h"
 #include "core/ReferencePlane.h"
-#include "commands/RecordingState.h"
+#include "commandRuntime/RecordingState.h"
 #include "commandManager/CommandManager.h"
 
 #include <cstdint>
@@ -21,6 +21,7 @@
 
 namespace reverse {
 
+using rm::RecordingState;
 class Model;
 
 enum class TaskState { Queued, Running, Succeeded, Failed, Cancelled };

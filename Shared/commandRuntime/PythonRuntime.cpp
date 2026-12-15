@@ -1,18 +1,42 @@
 ﻿/* 文件描述：从部署目录隔离初始化 CPython，在同一工作线程运行脚本并协作取消。 */
-#include "commands/PythonRuntime.h"
-#include "commands/CommandBindings.h"
-#include "commands/CommandFeedback.h"
-#include "commands/CommandScript.h"
+#include <fstream>
 #include <mutex>
-#include <pybind11/embed.h>
 #include <thread>
+
+#ifdef _WIN32
+#include <Windows.h>
+#endif
+
+#include <pybind11/embed.h>
+
+#include "commandRuntime/CommandFeedback.h"
+#include "commandRuntime/CommandJson.h"
+#include "commandRuntime/CommandScript.h"
+#include "commandRuntime/MacroRecorder.h"
+#include "commandRuntime/PythonRuntime.h"
+
 namespace py = pybind11;
-namespace reverse
+namespace rm
 {
 namespace
 {
 thread_local PythonRuntime *currentRuntime{};
 std::mutex interpreterMutex;
+std::filesystem::path executableDirectory()
+{
+#ifdef _WIN32
+    std::wstring buffer(32768, L'\0');
+    const auto count = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
+    if (count == 0 || count == buffer.size())
+    {
+        throw std::runtime_error("Cannot locate executable directory");
+    }
+    buffer.resize(count);
+    return std::filesystem::path(buffer).parent_path();
+#else
+    return std::filesystem::read_symlink("/proc/self/exe").parent_path();
+#endif
+}
 int traceCancellation(PyObject *, PyFrameObject *, int, PyObject *)
 {
     if (currentRuntime && currentRuntime->exitRequested())
@@ -34,6 +58,7 @@ struct PythonRuntime::Impl
     std::filesystem::path directory;
     rm::CommandContext context;
     std::function<bool()> exitRequested;
+    rm::CommandResult exitResult;
     bool initialized{};
     std::unique_ptr<py::dict> globals;
     std::unique_ptr<py::object> compiler;
@@ -55,17 +80,17 @@ struct PythonRuntime::Impl
         {
             return;
         }
+        const auto home = (directory.empty() ? executableDirectory() : directory) / "python";
         ownership = std::unique_lock<std::mutex>(interpreterMutex, std::try_to_lock);
         if (!ownership.owns_lock())
         {
             throw std::runtime_error("Another command service owns the Python interpreter");
         }
         linkPythonCommandBindings();
-        const auto home = directory / "python";
         if (!std::filesystem::is_directory(home / "Lib/encodings"))
         {
             ownership.unlock();
-            throw std::runtime_error("Python runtime missing: use prepareRun to deploy python/Lib");
+            throw std::runtime_error("Python runtime missing: deploy python/Lib and python/DLLs alongside the host executable");
         }
         PyConfig config;
         PyConfig_InitIsolatedConfig(&config);
@@ -198,10 +223,11 @@ rm::CommandResult pythonFailure(const py::error_already_set &error)
 }
 } // namespace
 PythonRuntime::PythonRuntime(rm::CommandManager &manager, std::filesystem::path directory,
-                             std::function<bool()> exitRequested)
+                             std::function<bool()> exitRequested, rm::CommandResult exitResult)
     : m_impl(std::make_unique<Impl>(manager, std::move(directory)))
 {
     m_impl->exitRequested = std::move(exitRequested);
+    m_impl->exitResult = std::move(exitResult);
 }
 bool PythonRuntime::exitRequested() const
 {
@@ -283,6 +309,37 @@ rm::CommandResult PythonRuntime::executeScript(const std::string &source, const 
     }
     const auto code = source.starts_with("\xEF\xBB\xBF") ? source.substr(3) : source;
     return execute(code, context, false, true, scriptPath, arguments);
+}
+rm::CommandResult PythonRuntime::executeScriptFile(const std::filesystem::path &path, const rm::CommandContext &context,
+                                                   const std::vector<std::string> &arguments)
+{
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    if (!file)
+    {
+        return rm::CommandResult::error("script_open_failed", "无法读取脚本文件。");
+    }
+    const auto length = file.tellg();
+    constexpr std::streamoff limit = MacroRecorder::maxScriptBytes;
+    if (length < 0 || length > limit)
+    {
+        return rm::CommandResult::error("script_size_limit", "脚本读取失败或超过 64 MiB。");
+    }
+    std::string code(static_cast<std::size_t>(length), '\0');
+    file.seekg(0);
+    if (!file.read(code.data(), static_cast<std::streamsize>(code.size())))
+    {
+        return rm::CommandResult::error("script_read_failed", "脚本未能完整读取。");
+    }
+    // Execute a fixed snapshot, even if this is the current recording file.
+    // Commands appended during execution must not extend this run's input.
+    file.close();
+    if (context.stop.stop_requested())
+    {
+        return rm::CommandResult::error("cancelled", "脚本任务已取消。");
+    }
+    const auto utf8 = path.u8string();
+    return executeScript(
+        code, context, std::string(reinterpret_cast<const char *>(utf8.data()), utf8.size()), arguments);
 }
 rm::CommandResult PythonRuntime::executeNative(const std::string &line, std::size_t lineNumber)
 {
@@ -465,7 +522,7 @@ rm::CommandResult PythonRuntime::execute(const std::string &code, const rm::Comm
     {
         resetConsole();
         if (exitRequested() && error.matches(PyExc_SystemExit))
-            return {rm::ResultKind::Success, {}, "STEP 与结果 JSON 已提交，正在退出。", {}, true};
+            return m_impl->exitResult;
         if (context.diagnostic)
         {
             context.diagnostic(error.what());
@@ -503,4 +560,4 @@ rm::CommandResult PythonRuntime::execute(const std::string &code, const rm::Comm
         return rm::CommandResult::error("python_runtime_error", error.what());
     }
 }
-} // namespace reverse
+} // namespace rm

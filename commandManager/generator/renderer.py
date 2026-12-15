@@ -4,6 +4,8 @@ import re
 from pathlib import Path
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
+from definition_loader import DEFAULT_NAMESPACE
+
 
 def cpp_string(value):
     # JSON escapes are C++ compatible except ensure_ascii surrogate pairs; keep UTF-8.
@@ -73,10 +75,13 @@ def decorate(command):
     return command
 
 
-def render_all(modules, template_dir, *, sources=True):
+def render_all(modules: list[dict], template_dir: str | Path, *, sources: bool = True,
+               namespace: str = DEFAULT_NAMESPACE) -> tuple[dict[str, str], dict[str, str]]:
+    """Render descriptors and help, keeping the C++ namespace out of the help format."""
     env = Environment(loader=FileSystemLoader(template_dir), undefined=StrictUndefined,
                       keep_trailing_newline=True, autoescape=False, trim_blocks=True, lstrip_blocks=True)
     env.filters.update(cpp=cpp_string, value=cpp_value, rule=cpp_rule)
+    env.globals["cpp_namespace"] = namespace
     help_json = json.dumps({"schema": 1, "modules": modules}, ensure_ascii=False, indent=2) + "\n"
     modules = [dict(m, class_name=class_name(m["name"]) + "Module",
                     commands=[decorate(c) for c in m["commands"]]) for m in modules]

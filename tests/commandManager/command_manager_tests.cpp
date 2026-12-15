@@ -264,6 +264,7 @@ TEST(CommandGeneration, ModulesTypedDescriptorsAndHelp)
     rm::CommandManager m;
     rmcmd::registerAllCommandModules(m);
     EXPECT_GE(m.definitions().size(), 10);
+    EXPECT_FALSE(m.definitions().contains("parameter.set"));
     const auto parsed = m.validateLine("cloud.import '中文.pcd'");
     ASSERT_TRUE(parsed.command);
     const auto args = rmcmd::cloud::ImportCommand::arguments(parsed.command->arguments);

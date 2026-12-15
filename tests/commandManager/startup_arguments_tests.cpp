@@ -5,7 +5,7 @@
 #include <gtest/gtest.h>
 
 #include "commandManager/CommandHelp.h"
-#include "commands/CommandFeedback.h"
+#include "commandRuntime/CommandFeedback.h"
 #include "commands/StartupArguments.h"
 
 TEST(StartupArguments, EmptyHelpAndMissingInputs)
@@ -41,7 +41,7 @@ TEST(StartupArguments, EchoPreservesSpacesQuotesJsonAndTrailingBackslashes)
 {
     const std::vector<std::string> arguments{
         "example", "D:\\中文 目录\\", "", "O'Brien", "aa\"bb", R"({"a":"b c"})", "--arg", "-2"};
-    EXPECT_EQ(rm::tokenize(reverse::commandArgumentsText(arguments)), arguments);
+    EXPECT_EQ(rm::tokenize(rm::commandArgumentsText(arguments)), arguments);
 }
 
 TEST(StartupArguments, ExtractsOnlyKnownPairsBeforeCommandOrScript)

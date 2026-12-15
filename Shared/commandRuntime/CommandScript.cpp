@@ -2,10 +2,10 @@
 #include <cctype>
 #include <string>
 
-#include "commands/CommandFeedback.h"
-#include "commands/CommandScript.h"
+#include "commandRuntime/CommandFeedback.h"
+#include "commandRuntime/CommandScript.h"
 
-namespace reverse
+namespace rm
 {
 bool isNativeCommandLine(const rm::CommandManager &manager, std::string_view line)
 {
@@ -128,4 +128,4 @@ rm::CommandResult executeCommandScript(rm::CommandManager &manager, std::string_
     }
     return {rm::ResultKind::Success, {}, "脚本执行完成，共 " + std::to_string(commandCount) + " 条命令。", {}, committed};
 }
-} // namespace reverse
+} // namespace rm

@@ -2,6 +2,7 @@
 #pragma once
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <cstdint>
 
@@ -14,6 +15,8 @@ enum class ReplayPolicy { Import, OutputDirectory, Include, Exclude, Unspecified
 class ReplayJournal
 {
   public:
+    static constexpr std::string_view scriptHeader = "# ReverseModeler 命令脚本（UTF-8）\n"
+        "# 每行一条命令，与命令窗口相同；失败停止，前序提交不自动回滚。\n\n";
     void append(const std::string &name, std::string line);
     void invalidate(std::string error);
     [[nodiscard]] std::vector<std::string> prefix() const;

@@ -54,7 +54,8 @@ class CommandHelpTests(unittest.TestCase):
                 self.assertNotIn("info [--dry-run]", compact)
                 self.assertIn(
                     "python envBuild.py compile [release | debug | release_debug] "
-                    "[--target {ReverseModeler | ReverseServiceTests}] [--jobs <数量>] "
+                    "[--target {ReverseModeler | ReverseServiceTests | ParametricCommands | "
+                    "ParametricCommandTests}] [--jobs <数量>] "
                     "[--rebuild] [--fresh] [--dry-run] [-h | --help]", compact)
                 self.assertIn(
                     "python envBuild.py clean [out | 3rd | out_3rd] "
@@ -96,7 +97,7 @@ class CommandHelpTests(unittest.TestCase):
             self.assertIn(hint, error)
 
     def test_invalid_arguments_show_relevant_help(self):
-        for args in (["compile", "releas"], ["compile", "--target"],
+        for args in (["compile", "releas"], ["compile", "--target"], ["compile", "--target", "unknown"],
                      ["compile", "--rebuid"], ["compile", "--reb"],
                      ["compile", "--jobs", "0"], ["compile", "--jobs", "a"]):
             with self.subTest(args=args):
@@ -267,6 +268,23 @@ class WorkspaceTests(unittest.TestCase):
         configure = run.call_args_list[0].args[0]
         self.assertIn("-DCMAKE_PREFIX_PATH=" + self.env.prefixes[0], configure)
         self.assertEqual(run.call_count, 3)
+
+    def test_compile_checks_deployment_only_for_the_selected_executable(self):
+        parser = envBuild.make_parser()
+        cmake = Path("cmake.exe")
+        cases = ((None, False), ("ReverseModeler", True), ("ReverseServiceTests", True),
+                 ("ParametricCommands", False), ("ParametricCommandTests", True))
+        for target, check_deployment in cases:
+            with self.subTest(target=target), patch.object(Environment, "tool", return_value=cmake), \
+                    patch.object(Environment, "run") as run:
+                selection = ["--target", target] if target else []
+                compile_project(self.env, parser.parse_args(["compile", "release", *selection]))
+                commands = [call.args[0] for call in run.call_args_list]
+                expected = [[cmake, "--build", self.env.build_dir, "--config", "Release", *selection]]
+                if check_deployment:
+                    script = self.env.build_dir / f"envbuild/Release/deploy-{target}.cmake"
+                    expected.append([cmake, "-P", script])
+                self.assertEqual(commands[1:], expected)
 
     def test_compile_failure_stops_before_deploy(self):
         options = Namespace(mode="release", jobs=None, fresh=False, rebuild=False,

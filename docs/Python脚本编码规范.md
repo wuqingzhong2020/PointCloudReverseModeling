@@ -1,6 +1,6 @@
-# ReverseModeling Python 脚本编码规范
+# 建模软件 Python 脚本编码规范
 
-本规范用于本工程的 Python 脚本及嵌入式 Python 扩展。`ReverseModeler` 已接入 CPython、pybind11 和内建 `rm` 模块；实际可用接口是 `rm.execute`、`rm.execute_line`、`rm.help`，见[命令框架与 Python 使用指南](命令框架与Python使用指南.md)。命令窗口和 `.py` 文件支持原生命令与 Python 混合输入；原生命令直接或经内部转换调用同一校验入口，Python 语句由工作线程中的 CPython 执行。下文规范适用于构建工具及脚本中的 Python 部分。其他宿主接口示例仍用于说明设计方式，不代表已经实现。
+本规范用于本工程的 Python 脚本及嵌入式 Python 扩展。两个产品通过[共享命令运行时](../Shared/README.md)接入 CPython、pybind11 和内建 `rm` 模块。可用命令由各自的模块清单与业务绑定决定。实际可用接口是 `rm.execute`、`rm.execute_line`、`rm.help`，见[命令框架与 Python 使用指南](命令框架与Python使用指南.md)。命令窗口和 `.py` 文件支持原生命令与 Python 混合输入；原生命令直接或经内部转换调用同一校验入口，Python 语句由工作线程中的 CPython 执行。下文规范适用于构建工具及脚本中的 Python 部分。其他宿主接口示例仍用于说明设计方式，不代表已经实现。
 
 运行时基线为 `LibPackByVcpkgWindows` 的 CPython **3.15.2 自由线程共享 SDK（3.15t）**。其本地 `python3` overlay 将 libffi、mpdecimal、zlib、OpenSSL、SQLite3、Zstandard、bzip2、liblzma 和 Expat 九个公共 C 库作为依赖。实际产品使用时仍须按所选平台、Debug/Release 和部署内容验证对应模块及动态库。
 
@@ -142,7 +142,7 @@ def run(
     )
 ```
 
-未来的模型修改必须遵守宿主实际提供的提交、版本和取消协议；不要自行把异常吞掉后继续提交部分模型。当前 C++ 服务使用工程快照和版本检查，撤销功能尚未实现。Python 函数返回后，不能留下访问已关闭会话的回调、后台线程或裸内存视图。
+未来的模型修改必须遵守宿主实际提供的提交、版本和取消协议；不要自行把异常吞掉后继续提交部分模型。逆向建模服务使用工程快照、版本检查和工程历史，参数化建模示例当前只维护会话参数表。Python 函数返回后，不能留下访问已关闭会话的回调、后台线程或裸内存视图。
 
 ## 5 数值与可重复结果
 

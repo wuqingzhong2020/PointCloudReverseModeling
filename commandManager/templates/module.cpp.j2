@@ -3,7 +3,7 @@
 {% for command in module.commands %}
 #include "{{ module.name }}/{{ command.class_name }}.h"
 {% endfor %}
-namespace rmcmd::{{ module.name }}
+namespace {{ cpp_namespace }}::{{ module.name }}
 {
 void register{{ module.class_name }}(rm::CommandManager &manager)
 {

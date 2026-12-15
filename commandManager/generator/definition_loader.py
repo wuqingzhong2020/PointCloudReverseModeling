@@ -7,6 +7,8 @@ from pathlib import Path
 import re
 
 IDENTIFIER = re.compile(r"[a-z][a-zA-Z0-9_]*\Z")
+NAMESPACE_IDENTIFIER = re.compile(r"[a-zA-Z][a-zA-Z0-9_]*\Z")
+DEFAULT_NAMESPACE = "rmcmd"
 CPP_RESERVED = set("class struct enum union template typename namespace using public private protected auto bool int float double char void const return new delete default operator switch case this virtual static inline friend try catch throw if else while for do break continue true false null nullptr requires concept co_await import module export".split())
 CPP_RESERVED.update("alignas alignof and and_eq asm bitand bitor char8_t char16_t char32_t compl consteval constexpr constinit const_cast co_return co_yield decltype dynamic_cast explicit extern goto long mutable noexcept not not_eq or or_eq register reinterpret_cast short signed sizeof static_assert static_cast thread_local typedef typeid unsigned volatile wchar_t xor xor_eq".split())
 TYPES = {"bool", "int", "uint", "float", "string", "path", "enum", "array", "object"}
@@ -21,8 +23,9 @@ def require(condition, message):
         raise DefinitionError(message)
 
 
-def identifier(value):
-    return isinstance(value, str) and bool(IDENTIFIER.fullmatch(value)) and "__" not in value and value not in CPP_RESERVED
+def identifier(value: object, pattern: re.Pattern[str] = IDENTIFIER) -> bool:
+    return (isinstance(value, str) and bool(pattern.fullmatch(value))
+            and "__" not in value and value not in CPP_RESERVED)
 
 
 def generated_class(name):
@@ -182,10 +185,20 @@ def load_definition(path):
         raise DefinitionError(f"{path.name}:{line}: {error}") from error
 
 
-def load_manifest(path):
+def load_manifest(path: str | Path) -> list[dict]:
+    """Return just the public command definitions, without C++ generation options."""
+    modules, _ = load_manifest_with_namespace(path)
+    return modules
+
+
+def load_manifest_with_namespace(path: str | Path) -> tuple[list[dict], str]:
+    """Validate the manifest and return enabled definitions and their C++ namespace."""
     path = Path(path).resolve()
     data = json.loads(path.read_text(encoding="utf-8-sig"))
-    require(data.get("schema") == 1 and isinstance(data.get("modules"), list), "invalid modules manifest")
+    require(isinstance(data, dict) and data.get("schema") == 1 and isinstance(data.get("modules"), list),
+            "invalid modules manifest")
+    namespace = data.get("namespace", DEFAULT_NAMESPACE)
+    require(identifier(namespace, NAMESPACE_IDENTIFIER) and namespace != "std", "invalid C++ namespace")
     modules, names = [], set()
     for entry in data["modules"]:
         require(isinstance(entry, dict) and identifier(entry.get("name"))
@@ -198,4 +211,4 @@ def load_manifest(path):
             module = load_definition(source)
             require(module["name"] == entry["name"], "manifest/module name mismatch")
             modules.append(module)
-    return modules
+    return modules, namespace

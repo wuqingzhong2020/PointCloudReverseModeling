@@ -1,0 +1,2 @@
+list(APPEND RM_SOURCES "${CMAKE_CURRENT_LIST_DIR}/CommandBindings.cpp")
+list(APPEND RM_HEARDERS "${CMAKE_CURRENT_LIST_DIR}/CommandBindings.h")

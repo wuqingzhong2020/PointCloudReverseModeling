@@ -2,7 +2,7 @@
 #include "commands/PointModelingCommands.h"
 /* 文件描述：将产品命令定义绑定到现有同步几何业务，统一返回错误码和提交状态。 */
 #include "commands/CommandBindings.h"
-#include "commands/CommandFeedback.h"
+#include "commands/CommandDetails.h"
 #include <algorithm>
 #include "cloud/ImportCommand.h"
 #include "commands/Json.h"
@@ -14,52 +14,6 @@ namespace reverse
 std::filesystem::path commandPath(std::string_view utf8)
 {
     return std::filesystem::path(std::u8string_view(reinterpret_cast<const char8_t *>(utf8.data()), utf8.size()));
-}
-rm::Value commandValue(const nlohmann::json &value)
-{
-    if (value.is_null())
-    {
-        return {};
-    }
-    if (value.is_boolean())
-    {
-        return value.get<bool>();
-    }
-    if (value.is_number_unsigned())
-    {
-        return value.get<std::uint64_t>();
-    }
-    if (value.is_number_integer())
-    {
-        return value.get<std::int64_t>();
-    }
-    if (value.is_number_float())
-    {
-        return value.get<double>();
-    }
-    if (value.is_string())
-    {
-        return value.get<std::string>();
-    }
-    if (value.is_array())
-    {
-        rm::Array result;
-        for (const auto &item : value)
-        {
-            result.push_back(commandValue(item));
-        }
-        return result;
-    }
-    rm::Arguments result;
-    for (auto it = value.begin(); it != value.end(); ++it)
-    {
-        result.emplace(it.key(), commandValue(it.value()));
-    }
-    return result;
-}
-nlohmann::json commandJson(const rm::Value &value)
-{
-    return nlohmann::json::parse(rm::formatValue(value));
 }
 namespace
 {

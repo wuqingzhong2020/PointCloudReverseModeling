@@ -21,7 +21,7 @@
 
 #include "commands/CommandService.h"
 #include "commands/StartupArguments.h"
-#include "commands/CommandFeedback.h"
+#include "commandRuntime/CommandFeedback.h"
 #include "workbench/CommandConsoleWidget.h"
 #include "workbench/ConsoleEditor.h"
 #include "workbench/WorkbenchActions.h"
@@ -178,7 +178,7 @@ void CommandConsoleWidget::executeStartup(const StartupRequest &request)
         if (request.mode == StartupMode::Command)
         {
             const auto line = request.arguments.size() == 1 ? request.arguments.front()
-                                                           : commandArgumentsText(request.arguments);
+                                                           : rm::commandArgumentsText(request.arguments);
             m_state->console->writeCommand(text(line));
             beginTask(m_state->service.submitCommandArguments(request.arguments));
         }
@@ -187,7 +187,7 @@ void CommandConsoleWidget::executeStartup(const StartupRequest &request)
             const auto &value = request.arguments.front();
             const auto path = std::filesystem::path(std::u8string(value.begin(), value.end()));
             m_state->console->writeOutput(QStringLiteral("执行脚本：") +
-                text(commandArgumentsText(request.arguments)) + '\n');
+                text(rm::commandArgumentsText(request.arguments)) + '\n');
             beginTask(m_state->service.submitScriptFile(path,
                 {request.arguments.begin() + 1, request.arguments.end()}));
         }
@@ -341,12 +341,12 @@ void CommandConsoleWidget::poll()
         if (!reported)
         {
             m_state->console->writeOutput(task.state == TaskState::Cancelled ? QStringLiteral("任务已取消。\n")
-                                                                             : text(commandFeedback(task.result)) + '\n');
+                                                                             : text(rm::commandFeedback(task.result)) + '\n');
         }
     }
     else if (!consoleResult)
     {
-        const auto feedback = commandFeedback(task.result);
+        const auto feedback = rm::commandFeedback(task.result);
         if (!feedback.empty())
         {
             m_state->console->writeOutput(text(feedback) + '\n');
@@ -393,7 +393,7 @@ void CommandConsoleWidget::pollUiCommands()
         {
             const auto native = text(event.commandLine);
             m_state->console->writeCommand(native);
-            m_state->console->writeOutput(text(commandExecutionEcho(event.commandLine)));
+            m_state->console->writeOutput(text(rm::commandExecutionEcho(event.commandLine)));
             rememberInput(native);
             historyChanged = true;
         }

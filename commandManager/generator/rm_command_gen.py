@@ -8,7 +8,10 @@ from pathlib import Path
 import sys
 import tempfile
 import time
-from definition_loader import load_manifest, load_definition, DefinitionError, require
+
+from definition_loader import (
+    DefinitionError, load_definition, load_manifest, load_manifest_with_namespace, require,
+)
 from generation_output import plan_output, source_list
 
 
@@ -90,12 +93,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         require(args.action != "generate" or args.output, "generate requires --output")
         require(args.action != "docs" or args.docs, "docs requires --docs-output")
         require(not args.output or args.action != "docs", "docs does not write C++ sources; omit --output")
-        modules = load_manifest(args.manifest)
+        modules, namespace = load_manifest_with_namespace(args.manifest)
         require(not args.module or args.module in {m["name"] for m in modules}, "unknown module")
         from renderer import render_all
         from jinja2 import TemplateError
         try:
-            files, docs = render_all(modules, args.templates.resolve(), sources=args.action != "docs")
+            files, docs = render_all(modules, args.templates.resolve(), sources=args.action != "docs",
+                                     namespace=namespace)
         except TemplateError as error:
             raise DefinitionError(f"template: {error}") from error
         output = args.output.resolve() if args.output else None

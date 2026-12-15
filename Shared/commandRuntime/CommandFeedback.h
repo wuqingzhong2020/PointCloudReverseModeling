@@ -8,7 +8,7 @@
 #include "commandManager/CommandDefinition.h"
 #include "commandManager/CommandResult.h"
 
-namespace reverse
+namespace rm
 {
 struct CommandText
 {
@@ -23,7 +23,4 @@ std::string commandArgumentsText(const std::vector<std::string> &arguments);
 // A typed command already has an rm> input line; automated UI submission adds it here.
 std::string commandExecutionEcho(std::string_view line, bool includeInput = false);
 std::string commandFeedback(const rm::CommandResult &result);
-struct ProjectSnapshot;
-// Shared business details for UI commands, interactive commands and script playback.
-std::string commandDetails(const std::string &name, const ProjectSnapshot &project);
-} // namespace reverse
+} // namespace rm

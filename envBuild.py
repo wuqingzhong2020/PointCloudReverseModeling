@@ -9,13 +9,14 @@ from pythonProject.cli_help import CONFIG_CLEAN_KINDS, SHARED_CLEAN_KINDS, HelpP
 from pythonProject.environment import BuildError, Environment, initialize, show_info
 
 MODES = ("release", "debug", "release_debug")
+COMPILE_TARGETS = ("ReverseModeler", "ReverseServiceTests", "ParametricCommands", "ParametricCommandTests")
 DESCRIPTIONS = {
     "info": "只读显示环境、配置、工具和产物状态",
     "init": "创建缺失的本地配置并检查环境，不编译",
     "debug": "用 CDB 调试 Debug 主程序，不编译",
     "release": "直接运行 Release 主程序，不编译",
     "clean": "清理指定产物；默认保留运行依赖和发布包",
-    "compile": "配置、编译并自动部署主程序运行环境，不运行测试",
+    "compile": "配置并编译所选目标，含 ReverseModeler 时核对其运行部署，不运行测试",
     "prepareRun": "手动补齐已有程序的 DLL、Qt 插件和资源，不编译",
     "package": "用 CPack 安装已有产物及依赖并生成 ZIP，不编译",
     "packageAll": "增量编译主程序、自动部署并用 CPack 打包",
@@ -31,7 +32,9 @@ EXAMPLES = {
               "clean out_3rd release_debug", "clean build --dry-run", "clean package",
               "clean all --dry-run"),
     "compile": ("compile release", "compile debug --target ReverseModeler --jobs 8",
-                "compile release --target ReverseServiceTests", "compile release_debug",
+                "compile release --target ReverseServiceTests",
+                "compile release --target ParametricCommands",
+                "compile release --target ParametricCommandTests", "compile release_debug",
                 "compile release --rebuild", "compile release --fresh --dry-run"),
     "prepareRun": ("prepareRun release", "prepareRun debug --dry-run", "prepareRun release_debug"),
     "package": ("package release", "package debug", "package release_debug --dry-run"),
@@ -55,7 +58,7 @@ def make_parser() -> HelpParser:
     """建立不依赖本地配置或 SDK 的完整帮助。"""
     parser = HelpParser(
         prog="python envBuild.py",
-        description="ReverseModeler 构建、运行与打包工具",
+        description="逆向建模与参数化建模构建工具，支持运行和打包 ReverseModeler",
         epilog="常用示例：\n"
                "  python envBuild.py init\n"
                "  python envBuild.py compile debug --target ReverseModeler --jobs 8\n"
@@ -72,9 +75,9 @@ def make_parser() -> HelpParser:
             child.add_argument("mode", nargs="?", choices=MODES,
                                help="构建模式；省略时读取本地配置，初始 release")
         if name == "compile":
-            child.add_argument("--target", choices=("ReverseModeler", "ReverseServiceTests"),
+            child.add_argument("--target", choices=COMPILE_TARGETS,
                                metavar="<目标>",
-                               help="只编译指定目标；默认编译两者，不运行测试")
+                               help="只编译指定目标及其依赖，省略时编译全部默认目标")
         if name in ("compile", "packageAll"):
             child.add_argument("--jobs", type=positive_int, metavar="<数量>",
                                help="并行数（正整数）；省略时读取 parallel_jobs，0 表示工具默认")
