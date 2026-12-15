@@ -46,6 +46,8 @@ STEP/CWRM 板厚测试：`ReverseServiceTests.exe --gtest_filter=PlateThickness*
 
 全部镜像补全的工件选择测试：`ReverseServiceTests.exe --gtest_filter=MirrorCompletion.*`。覆盖传递连接、接触误差、孔内障碍物、独立工件、旋转平移、取消及版本过期；验证连通检查不写入历史，最终命令只录制所选工件，支持整体撤销/重做和脚本回放。
 
+`WorkbenchDockTests` 检查“生成障碍物”默认开启、距离输入框联动、模板切换及参数恢复。`ObstacleReconstruction.*`、`OtherModelRecognition.*` 和 `TBarRecognition.*` 验证三个模板在开关两种状态下的重建结果。无障碍物的模拟扫描保留一片连续残留点，手动关闭后应只生成工件，STEP 回读也应只有工件实体。
+
 障碍物专项：`ReverseServiceTests.exe --gtest_filter=ObstacleReconstruction.*`，覆盖残余簇、平面/体扫描、大坐标、封闭包络包含性、孤立噪点与实体内点排除、镜像排除、双格式导出、撤销及录制。可设置 `RM_OBSTACLE_SAMPLE_FILE` 验证本地点云，设置 `RM_OBSTACLE_ACCEPTANCE_DIR` 输出摘要和含障碍物的 STEP/CWRM。
 
 板边误判回归包含端部收齐前后的范围、断开的板边扫描条带、独立小面/实体和非板边线状物体、相接夹具、旋转板件与大坐标原点；T 排测试继续验证相接地面。真实样例 `reverse_modeling_result-20260922-08-17-37-1.pcd` 验证保留 7 块板及 2 个外部物体，排除两端共 4 个残差簇。模型树取景专项：`ReverseServiceTests.exe --gtest_filter=ModelFocus.*`，覆盖选择小目标时的整体取景、遮挡方向、侧立薄板、横竖视口均包含全部部件、显示原点及无效目标。

@@ -37,10 +37,12 @@ rm_define(
 rm_define(
     name='reconstruct',
     summary='按点云识别板厚重建',
-      usage='model.reconstruct [--type hbeam|tbar|other] [--mirror false] [--end-tolerance 30] [--web-holes true] [--min-hole-radius 5] [--obstacle-exclusion 1]',
-    params=[{'name':'type','binding':'option','option':'--type','type':'enum','values':['hbeam','tbar','other'],'default':'hbeam','description':'重建工件类型；other 为俯视底板焊件，按直线/圆弧顶边垂直投影恢复连接，保留独立障碍物'},
-       {'name':'obstacle_exclusion','binding':'option','option':'--obstacle-exclusion','type':'float','default':1.0,'ranges':[[0.0,1000.0]],'unit':'mm',
-        'description':'排除距钢板表面不超过该距离的点，超出部分仍可识别为障碍物；默认 1 mm，0 关闭该距离过滤'},
+    usage='model.reconstruct [--type hbeam|tbar|other] [--mirror false] [--end-tolerance 30] [--web-holes true] [--min-hole-radius 5] [--obstacles true] [--obstacle-exclusion 1]',
+    params=[{'name':'type','binding':'option','option':'--type','type':'enum','values':['hbeam','tbar','other'],'default':'hbeam','description':'重建工件类型。other 为俯视底板焊件，按直线/圆弧顶边垂直投影恢复连接。'},
+     {'name':'obstacles','binding':'option','option':'--obstacles','type':'bool','default':True,
+      'description':'是否从剩余点云自动生成障碍物。默认开启。出现误识别时可设为 false，只重建工件。'},
+     {'name':'obstacle_exclusion','binding':'option','option':'--obstacle-exclusion','type':'float','default':1.0,'ranges':[[0.0,1000.0]],'unit':'mm',
+      'description':'仅在 --obstacles true 时生效。排除距钢板表面不超过该距离的点，默认 1 mm。设为 0 仅关闭距离过滤。'},
      {'name':'on_ground','binding':'option','option':'--on-ground','type':'bool','default':True,'description':'T 排置于地面；关闭表示台架'},
      {'name':'regular_upper_surface','binding':'option','option':'--regular-upper-surface','type':'bool','default':True,'description':'T 排规则顶边；异形直 T 关闭'},
      {'name':'projection_onto_border','binding':'option','option':'--projection-onto-border','type':'bool','default':False,'description':'T 排端边投影到底板边界'},
@@ -67,7 +69,7 @@ rm_define(
       'ranges': [[0, 1000]], 'default': 5.0, 'unit': 'mm',
       'description': '忽略小于此半径的腹板孔。长圆孔按端圆半径（孔宽一半）过滤；0 仍受点云分辨率限制。'}],
     returns={'type': 'object', 'description': '结果摘要；执行失败返回错误码'},
-    examples=['model.reconstruct --mirror false --end-tolerance 30', 'rm.execute("model.reconstruct", mirror=False)'],
+    examples=['model.reconstruct --mirror false --end-tolerance 30', 'model.reconstruct --obstacles false', 'rm.execute("model.reconstruct", mirror=False, obstacles=False)'],
 )
 
 rm_define(

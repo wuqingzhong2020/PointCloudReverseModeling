@@ -652,7 +652,7 @@ PlateRecognition recognizeOtherModel(const CloudData &cloud, std::stop_token sto
             {
                 throw;
             }
-            result.warnings.push_back(std::string("顶边组未作为连接板建模，交由障碍物流程保留：") + error.what());
+            result.warnings.push_back(std::string("顶边组未作为连接板建模：") + error.what());
         }
     }
     if (result.plates.size() == 1)

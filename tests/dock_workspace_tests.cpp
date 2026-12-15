@@ -2,6 +2,9 @@
 #include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QFile>
 #include <QHideEvent>
 #include <QMainWindow>
@@ -21,6 +24,7 @@
 #include <DockWidget.h>
 #include <gtest/gtest.h>
 #include "workbench/DockWorkspace.h"
+#include "workbench/WorkbenchPanels.h"
 #include "workbench/WorkbenchTheme.h"
 
 namespace
@@ -33,6 +37,56 @@ void events()
     QApplication::processEvents();
 }
 QRect frame(QWidget *widget) { return QRect(widget->mapToGlobal(QPoint()), widget->size()); }
+
+TEST(ReconstructionPanelTest, ObstacleGenerationDefaultsOnAndCanBeDisabledAcrossTemplates)
+{
+    ReconstructionPanel panel;
+    auto *enabled = panel.findChild<QCheckBox *>("parameters.generateObstacles");
+    auto *distance = panel.findChild<QDoubleSpinBox *>("parameters.obstacleExclusionDistanceMm");
+    auto *choice = panel.findChild<QComboBox *>("parameters.template");
+    ASSERT_NE(enabled, nullptr);
+    EXPECT_EQ(enabled->text(), QStringLiteral("生成障碍物"));
+    ASSERT_NE(distance, nullptr);
+    ASSERT_NE(choice, nullptr);
+    EXPECT_TRUE(panel.options().generateObstacles);
+    EXPECT_TRUE(distance->isEnabled());
+    EXPECT_FALSE(panel.hasEdits());
+
+    distance->setValue(3.25);
+    panel.acceptEdits();
+    enabled->click();
+    EXPECT_TRUE(panel.hasEdits());
+    EXPECT_FALSE(distance->isEnabled());
+    for (int i = 0; i < choice->count(); ++i)
+    {
+        choice->setCurrentIndex(i);
+        EXPECT_FALSE(panel.options().generateObstacles);
+        EXPECT_FALSE(distance->isEnabled());
+        EXPECT_DOUBLE_EQ(panel.options().obstacleExclusionDistanceMm, 3.25);
+    }
+    const auto saved = panel.options();
+    panel.setEditable(false);
+    EXPECT_FALSE(enabled->isEnabled());
+    EXPECT_FALSE(distance->isEnabled());
+    reverse::PlateBuildOptions defaults;
+    defaults.type = saved.type;
+    panel.setOptions(defaults);
+    panel.setEditable(true);
+    EXPECT_TRUE(enabled->isEnabled());
+    EXPECT_TRUE(enabled->isChecked());
+    EXPECT_TRUE(distance->isEnabled());
+    EXPECT_DOUBLE_EQ(distance->value(), defaults.obstacleExclusionDistanceMm);
+    EXPECT_FALSE(panel.hasEdits());
+
+    panel.setOptions(saved);
+    EXPECT_FALSE(enabled->isChecked());
+    EXPECT_FALSE(distance->isEnabled());
+    EXPECT_DOUBLE_EQ(distance->value(), 3.25);
+    EXPECT_FALSE(panel.hasEdits());
+    enabled->click();
+    EXPECT_TRUE(distance->isEnabled());
+    EXPECT_TRUE(panel.hasEdits());
+}
 
 class EditingPage : public QWidget
 {

@@ -8,7 +8,7 @@ rm::CommandDefinition ReconstructCommand::definition()
     d.name = name();
     d.module = "model";
     d.summary = "按点云识别板厚重建";
-    d.usage = "model.reconstruct [--type hbeam|tbar|other] [--mirror false] [--end-tolerance 30] [--web-holes true] [--min-hole-radius 5] [--obstacle-exclusion 1]";
+    d.usage = "model.reconstruct [--type hbeam|tbar|other] [--mirror false] [--end-tolerance 30] [--web-holes true] [--min-hole-radius 5] [--obstacles true] [--obstacle-exclusion 1]";
     d.description = "";
     d.returns = "object: 结果摘要；执行失败返回错误码";
     {
@@ -20,7 +20,20 @@ rm::CommandDefinition ReconstructCommand::definition()
         p.rule = [] { rm::Rule r; r.type = rm::ValueType::Enum; r.choices = {"hbeam", "tbar", "other"}; return r; }();
         p.required = false;
         p.defaultValue = rm::Value{"hbeam"};
-        p.description = "重建工件类型；other 为俯视底板焊件，按直线/圆弧顶边垂直投影恢复连接，保留独立障碍物";
+        p.description = "重建工件类型。other 为俯视底板焊件，按直线/圆弧顶边垂直投影恢复连接。";
+        p.unit = "";
+        d.parameters.push_back(std::move(p));
+    }
+    {
+        rm::Parameter p;
+        p.name = "obstacles";
+        p.binding = rm::Binding::Option;
+        p.option = "--obstacles";
+        p.position = 0;
+        p.rule = [] { rm::Rule r; r.type = rm::ValueType::Boolean; return r; }();
+        p.required = false;
+        p.defaultValue = rm::Value{true};
+        p.description = "是否从剩余点云自动生成障碍物。默认开启。出现误识别时可设为 false，只重建工件。";
         p.unit = "";
         d.parameters.push_back(std::move(p));
     }
@@ -33,7 +46,7 @@ rm::CommandDefinition ReconstructCommand::definition()
         p.rule = [] { rm::Rule r; r.type = rm::ValueType::Number; r.ranges = {{rm::Value{double{0.0}}, rm::Value{double{1000.0}}}}; return r; }();
         p.required = false;
         p.defaultValue = rm::Value{double{1.0}};
-        p.description = "排除距钢板表面不超过该距离的点，超出部分仍可识别为障碍物；默认 1 mm，0 关闭该距离过滤";
+        p.description = "仅在 --obstacles true 时生效。排除距钢板表面不超过该距离的点，默认 1 mm。设为 0 仅关闭距离过滤。";
         p.unit = "mm";
         d.parameters.push_back(std::move(p));
     }
@@ -167,7 +180,7 @@ rm::CommandDefinition ReconstructCommand::definition()
         p.unit = "mm";
         d.parameters.push_back(std::move(p));
     }
-    d.examples = { "model.reconstruct --mirror false --end-tolerance 30", "rm.execute(\"model.reconstruct\", mirror=False)" };
+    d.examples = { "model.reconstruct --mirror false --end-tolerance 30", "model.reconstruct --obstacles false", "rm.execute(\"model.reconstruct\", mirror=False, obstacles=False)" };
     return d;
 }
 ReconstructCommand::Args ReconstructCommand::arguments(const rm::Arguments &values)
@@ -182,6 +195,11 @@ ReconstructCommand::Args ReconstructCommand::arguments(const rm::Arguments &valu
         else { throw std::invalid_argument("Unvalidated enum value"); }
     }
     else { throw std::invalid_argument("Missing normalized argument: type"); }
+    if (const auto it = values.find("obstacles"); it != values.end())
+    {
+        args.obstacles = it->second.as<bool>();
+    }
+    else { throw std::invalid_argument("Missing normalized argument: obstacles"); }
     if (const auto it = values.find("obstacle_exclusion"); it != values.end())
     {
         args.obstacle_exclusion = it->second.as<double>();

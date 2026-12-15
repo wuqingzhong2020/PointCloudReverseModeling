@@ -120,7 +120,6 @@ ReconstructionPanel::ReconstructionPanel(QWidget *parent)
         markEdited();
     });
     connect(m_minimumHoleRadius, &QDoubleSpinBox::valueChanged, this, &ReconstructionPanel::markEdited);
-    body->addStretch();
     m_tbarOptions = new QWidget(content);
     auto *tbar = new QFormLayout(m_tbarOptions);
     tbar->setRowWrapPolicy(QFormLayout::WrapLongRows);
@@ -176,7 +175,7 @@ ReconstructionPanel::ReconstructionPanel(QWidget *parent)
         "按可见顶边的直线、圆弧恢复连接轮廓，并假设立板垂直落到底板。"
         "同高相接板可能保留为连接组；非连接外形适当简化。\n\n"
         "底板厚度默认 1 mm，可修改；规则圆角围板按顶边宽度测厚。"
-        "遮挡根部缺口不自动补造；剩余扫描物体保留为独立障碍物。"), content);
+        "遮挡根部缺口不自动补造。勾选“生成障碍物”后，剩余点云可用于生成独立的障碍物实体。"), content);
     groups->addWidget(m_otherOptions);
     m_otherOptions->hide();
     connect(m_template, &QComboBox::currentIndexChanged, this, [this] {
@@ -189,8 +188,18 @@ ReconstructionPanel::ReconstructionPanel(QWidget *parent)
     });
     groups->addWidget(m_tbarOptions);
     m_tbarOptions->hide();
-    auto *obstacleRow = new QWidget(content);
+    m_obstacleOptions = new QWidget(content);
+    auto *obstacleLayout = new QVBoxLayout(m_obstacleOptions);
+    m_generateObstacles = new QCheckBox(QStringLiteral("生成障碍物"), m_obstacleOptions);
+    m_generateObstacles->setObjectName(QStringLiteral("parameters.generateObstacles"));
+    m_generateObstacles->setChecked(PlateBuildOptions{}.generateObstacles);
+    m_generateObstacles->setToolTip(QStringLiteral(
+        "默认开启，识别到障碍物时才生成独立实体。\n"
+        "若扫描残留点被误识别为障碍物，取消勾选后再次点击“开始重建”，即可只生成工件。"));
+    obstacleLayout->addWidget(m_generateObstacles);
+    auto *obstacleRow = new QWidget(m_obstacleOptions);
     auto *obstacleForm = new QFormLayout(obstacleRow);
+    obstacleForm->setContentsMargins(0, 0, 0, 0);
     m_obstacleExclusionDistance = new QDoubleSpinBox(obstacleRow);
     m_obstacleExclusionDistance->setObjectName(QStringLiteral("parameters.obstacleExclusionDistanceMm"));
     m_obstacleExclusionDistance->setRange(0, 1000);
@@ -202,7 +211,11 @@ ReconstructionPanel::ReconstructionPanel(QWidget *parent)
         "排除距钢板表面不超过此距离的扫描点，超出部分继续参与障碍物识别；默认 1 mm。\n"
         "0 关闭此距离过滤；原始点云保持不变，修改后需重新重建。"));
     obstacleForm->addRow(QStringLiteral("钢板附近排除距离"), m_obstacleExclusionDistance);
-    groups->addWidget(obstacleRow);
+    obstacleLayout->addWidget(obstacleRow);
+    groups->addWidget(m_obstacleOptions);
+    obstacleRow->setEnabled(m_generateObstacles->isChecked());
+    connect(m_generateObstacles, &QCheckBox::toggled, obstacleRow, &QWidget::setEnabled);
+    connect(m_generateObstacles, &QCheckBox::toggled, this, &ReconstructionPanel::markEdited);
     connect(m_obstacleExclusionDistance, &QDoubleSpinBox::valueChanged, this, &ReconstructionPanel::markEdited);
     groups->addStretch();
     scroll->setWidget(content);
@@ -238,6 +251,7 @@ PlateBuildOptions ReconstructionPanel::options() const
     o.perpendicularHypothesis = m_perpendicular->isChecked();
     o.maximumSlotWidthMm = m_slotWidth->value();
     o.maximumBaseWidthMm = m_baseWidth->value();
+    o.generateObstacles = m_generateObstacles->isChecked();
     o.obstacleExclusionDistanceMm = m_obstacleExclusionDistance->value();
     return o;
 }
@@ -255,6 +269,7 @@ void ReconstructionPanel::setOptions(const PlateBuildOptions &options)
     m_endOverhangTolerance->setValue(options.endOverhangToleranceMm);
     m_webHoles->setChecked(options.recognizeWebHoles);
     m_minimumHoleRadius->setValue(options.minimumHoleRadiusMm);
+    m_generateObstacles->setChecked(options.generateObstacles);
     m_obstacleExclusionDistance->setValue(options.obstacleExclusionDistanceMm);
     m_settingValues = false;
     m_hasEdits = false;
@@ -289,7 +304,7 @@ void ReconstructionPanel::setEditable(bool editable)
     m_restore->setEnabled(editable);
     m_webHoles->setEnabled(editable);
     m_minimumHoleRadius->setEnabled(editable && m_webHoles->isChecked());
-    m_obstacleExclusionDistance->setEnabled(editable);
+    m_obstacleOptions->setEnabled(editable);
 }
 
 OperationPanel::OperationPanel(WorkbenchActions &actions, QWidget *parent)

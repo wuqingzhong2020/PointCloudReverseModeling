@@ -266,5 +266,10 @@ TEST(TBarRecognition, CommandUndoReplayExportAndBottomView)
         "--projection-onto-border false --max-slot-width 50 --max-base-width 250"));
     EXPECT_EQ(service.project().committedRecognitionOptions, o);
     EXPECT_NEAR(service.project().model->volumeMm3, built.model->volumeMm3, .001);
+    o.generateObstacles = false;
+    done(service.submitRecognizedReconstruct(o, service.project().revision));
+    EXPECT_TRUE(service.project().model->obstacleParts.empty());
+    EXPECT_EQ(service.project().model->solidCount, 2);
+    EXPECT_EQ(service.project().model->recognizedPartFrames.size(), 2);
 }
 } // namespace reverse

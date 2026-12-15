@@ -72,11 +72,13 @@ add_executable(WorkbenchDockTests dock_workspace_tests.cpp
     ../ReverseModeling/workbench/WorkbenchActions.cpp
     ../ReverseModeling/workbench/WorkbenchActions.h
     ../ReverseModeling/workbench/WorkbenchActionHelp.cpp
+    ../ReverseModeling/workbench/WorkbenchPanels.cpp
+    ../ReverseModeling/workbench/WorkbenchPanels.h
     ../ReverseModeling/workbench/resources/workbench.qrc)
 rm_apply_compiler_options(WorkbenchDockTests)
 target_include_directories(WorkbenchDockTests PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../ReverseModeling")
 target_link_libraries(WorkbenchDockTests PRIVATE Qt6::Widgets ads::qtadvanceddocking-qt6 GTest::gtest)
-set_target_properties(WorkbenchDockTests PROPERTIES FOLDER "qtc_runnable" AUTORCC ON)
+set_target_properties(WorkbenchDockTests PROPERTIES FOLDER "qtc_runnable" AUTOMOC ON AUTORCC ON)
 add_test(NAME WorkbenchDockTests COMMAND WorkbenchDockTests)
 set_tests_properties(WorkbenchDockTests PROPERTIES
     ${_rm_qt_test_properties} TIMEOUT 60)

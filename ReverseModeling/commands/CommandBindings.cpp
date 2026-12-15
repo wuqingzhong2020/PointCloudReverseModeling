@@ -382,6 +382,7 @@ void registerApplicationCommandHandlers(rm::CommandManager &manager, ProjectOper
         o.perpendicularHypothesis = args.at("perpendicular").as<bool>();
         o.maximumSlotWidthMm = args.at("max_slot_width").as<double>();
         o.maximumBaseWidthMm = args.at("max_base_width").as<double>();
+        o.generateObstacles = args.at("obstacles").as<bool>();
         o.obstacleExclusionDistanceMm = args.at("obstacle_exclusion").as<double>();
         (void)operations.submitRecognizedReconstruct(o, revision);
     });

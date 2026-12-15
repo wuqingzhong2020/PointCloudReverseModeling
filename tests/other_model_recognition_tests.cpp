@@ -293,6 +293,27 @@ TEST(OtherModelRecognition, VisibleGapIsNotBridgedAndObstaclesRemainSeparate)
     EXPECT_EQ(model->summary().plates.size(), 4);
 }
 
+TEST(OtherModelRecognition, ObstacleGenerationCanBeDisabledAndDefaultsOn)
+{
+    Scratch directory;
+    const auto path = directory.path / "weldment-obstacles.pcd";
+    (void)exportPointCloud(weldment(true, true), path);
+    CommandService service;
+    done(service, service.submitImport(path));
+    done(service, service.submitLine("model.reconstruct --type other --obstacles false"));
+    const auto workpiece = service.project();
+    ASSERT_TRUE(workpiece.model);
+    EXPECT_FALSE(workpiece.model->recognitionOptions.generateObstacles);
+    EXPECT_TRUE(workpiece.model->obstacleParts.empty());
+    EXPECT_EQ(workpiece.model->plates.size(), 4);
+    done(service, service.submitLine("model.reconstruct --type other"));
+    const auto withObstacles = service.project();
+    ASSERT_TRUE(withObstacles.model);
+    EXPECT_TRUE(withObstacles.model->recognitionOptions.generateObstacles);
+    EXPECT_GE(withObstacles.model->obstacleParts.size(), 2);
+    EXPECT_EQ(withObstacles.model->plates.size(), workpiece.model->plates.size());
+}
+
 TEST(OtherModelRecognition, CommandsHistoryOptionsAndBottomPlane)
 {
     Scratch directory;

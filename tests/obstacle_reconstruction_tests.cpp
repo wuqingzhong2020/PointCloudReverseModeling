@@ -112,6 +112,7 @@ TEST(ObstacleReconstruction, DistanceFilterUsesEachPointAndKeepsTheRestOfTheSame
     for (double x : {.5,1.,1.25,3.5,5.5,7.5,9.5,11.5})
         for (double y : {5.,9.,13.}) for (double z : {10.,14.,18.})
             add(cloud,{120+x,y,z});
+    EXPECT_TRUE(PlateBuildOptions{}.generateObstacles);
     EXPECT_DOUBLE_EQ(PlateBuildOptions{}.obstacleExclusionDistanceMm,1);
     const auto unfiltered = detail::reconstructObstacleShapes(cloud,source->mesh(),{true},1,.05,{},{},nullptr,0);
     ASSERT_EQ(unfiltered.size(),1);
@@ -343,7 +344,7 @@ TEST(ObstacleReconstruction, DetachedPlateEdgeFilterPreservesSmallFacesVolumesAn
     }
 }
 
-TEST(ObstacleReconstruction, HBeamCommandRetainsExternalObjectWithHistoryAndRecording)
+CloudData hBeamScan()
 {
     CloudData cloud;
     for (int x = -500; x <= 500; x += 5)
@@ -355,6 +356,45 @@ TEST(ObstacleReconstruction, HBeamCommandRetainsExternalObjectWithHistoryAndReco
             add(cloud, {double(x), 88 + width * 1.2, 100});
         }
     }
+    return cloud;
+}
+
+TEST(ObstacleReconstruction, DisabledGenerationKeepsResidualScanPatchOutOfModelAndExport)
+{
+    auto cloud = hBeamScan();
+    // 模拟无障碍物的扫描，工件之外仍有一片连续的残留点。
+    for (int x = -20; x <= 20; x += 2)
+        for (int y = 150; y <= 180; y += 2)
+            add(cloud, {double(x), double(y), 15 + .01 * std::sin(x + y)});
+    cloud.sourcePointCount = cloud.points.size();
+    Files files;
+    const auto input = files.directory / "beam-residuals.pcd";
+    (void)exportPointCloud(cloud, input);
+    CommandService service;
+    ASSERT_EQ(finish(service, service.submitImport(input)).state, TaskState::Succeeded);
+    const auto imported = service.project().cloud;
+    for (const auto *command : {"model.reconstruct --obstacles false",
+                                "model.reconstruct --obstacles false --obstacle-exclusion 0"})
+    {
+        SCOPED_TRACE(command);
+        const auto task = finish(service, service.submitLine(command));
+        ASSERT_EQ(task.state, TaskState::Succeeded) << task.message;
+        const auto snapshot = service.project();
+        ASSERT_TRUE(snapshot.model);
+        EXPECT_EQ(snapshot.cloud, imported);
+        EXPECT_TRUE(snapshot.model->obstacleParts.empty());
+        EXPECT_EQ(snapshot.model->solidCount, 3);
+        EXPECT_EQ(snapshot.mesh->partIds.size(), 3);
+    }
+    const auto output = files.directory / "workpiece.step";
+    const auto exported = finish(service, service.submitExport(output, service.project().revision));
+    ASSERT_EQ(exported.state, TaskState::Succeeded) << exported.message;
+    EXPECT_EQ(loadCadModel(output)->summary().solidCount, 3);
+}
+
+TEST(ObstacleReconstruction, HBeamCommandRetainsExternalObjectWithHistoryAndRecording)
+{
+    auto cloud = hBeamScan();
     boxScan(cloud, {-30, 170, 15}, {-10, 190, 35});
     cloud.sourcePointCount = cloud.points.size();
     Files files;
@@ -364,7 +404,7 @@ TEST(ObstacleReconstruction, HBeamCommandRetainsExternalObjectWithHistoryAndReco
     ASSERT_EQ(finish(service, service.submitImport(input)).state, TaskState::Succeeded);
     ASSERT_EQ(finish(service, service.submitStartRecording(script)).state, TaskState::Succeeded);
     PlateBuildOptions options;
-    options.obstacleExclusionDistanceMm=3.25;
+    options.obstacleExclusionDistanceMm = 3.25;
     const auto task = finish(service, service.submitRecognizedReconstruct(options, service.project().revision));
     ASSERT_EQ(task.state, TaskState::Succeeded) << task.message;
     const auto completed = service.project();
@@ -373,19 +413,44 @@ TEST(ObstacleReconstruction, HBeamCommandRetainsExternalObjectWithHistoryAndReco
     EXPECT_EQ(completed.model->plates.size(), 3);
     EXPECT_EQ(completed.model->solidCount, 4);
     EXPECT_EQ(toJson(completed)["model"]["obstacles"].size(), 1);
-    EXPECT_EQ(toJson(completed)["model"]["recognitionOptions"]["obstacleExclusionDistanceMm"],3.25);
+    EXPECT_EQ(toJson(completed)["model"]["recognitionOptions"]["generateObstacles"], true);
+    EXPECT_EQ(toJson(completed)["model"]["recognitionOptions"]["obstacleExclusionDistanceMm"], 3.25);
     EXPECT_EQ(workbench::makeModelDisplayParts(*completed.mesh, *completed.model, {}).size(), 4);
     ASSERT_EQ(finish(service, service.submitStopRecording()).state, TaskState::Succeeded);
     ASSERT_EQ(finish(service, service.submitLine("project.undo")).state, TaskState::Succeeded);
     EXPECT_FALSE(service.project().model);
     ASSERT_EQ(finish(service, service.submitLine("project.redo")).state, TaskState::Succeeded);
     EXPECT_EQ(service.project().model, completed.model);
-    EXPECT_DOUBLE_EQ(service.project().committedRecognitionOptions->obstacleExclusionDistanceMm,3.25);
+    EXPECT_EQ(service.project().committedRecognitionOptions, options);
     CommandService replay;
     ASSERT_EQ(finish(replay, replay.submitScriptFile(script)).state, TaskState::Succeeded);
     EXPECT_EQ(toJson(replay.project())["model"]["obstacles"], toJson(completed)["model"]["obstacles"]);
-    EXPECT_DOUBLE_EQ(replay.project().model->recognitionOptions.obstacleExclusionDistanceMm,3.25);
+    EXPECT_EQ(replay.project().model->recognitionOptions, options);
     EXPECT_NEAR(replay.project().model->volumeMm3, completed.model->volumeMm3, 1e-5);
+
+    // 手动关闭后，即使保留非零排除距离，也只生成工件。
+    const auto without = finish(service, service.submitLine("model.reconstruct --obstacles false --obstacle-exclusion 3.25"));
+    ASSERT_EQ(without.state, TaskState::Succeeded) << without.message;
+    const auto workpiece = service.project();
+    ASSERT_TRUE(workpiece.model);
+    EXPECT_TRUE(workpiece.model->obstacleParts.empty());
+    EXPECT_EQ(workpiece.model->solidCount, 3);
+    EXPECT_EQ(workpiece.model->plates.size(), completed.model->plates.size());
+    EXPECT_EQ(workpiece.model->reconstructableParts, completed.model->reconstructableParts);
+    EXPECT_EQ(workpiece.cloud, completed.cloud);
+    EXPECT_EQ(toJson(workpiece)["model"]["recognitionOptions"]["generateObstacles"], false);
+    ASSERT_EQ(finish(service, service.submitLine("project.undo")).state, TaskState::Succeeded);
+    EXPECT_EQ(service.project().model, completed.model);
+    EXPECT_EQ(service.project().committedRecognitionOptions, options);
+    ASSERT_EQ(finish(service, service.submitLine("project.redo")).state, TaskState::Succeeded);
+    EXPECT_EQ(service.project().model, workpiece.model);
+    EXPECT_FALSE(service.project().committedRecognitionOptions->generateObstacles);
+
+    // 省略开关时恢复默认，兼容只指定排除距离的既有脚本。
+    const auto defaults = finish(service, service.submitLine("model.reconstruct --obstacle-exclusion 3.25"));
+    ASSERT_EQ(defaults.state, TaskState::Succeeded) << defaults.message;
+    EXPECT_EQ(service.project().committedRecognitionOptions, options);
+    EXPECT_EQ(service.project().model->obstacleParts.size(), 1);
 }
 
 std::vector<Vec3> partVertices(const MeshData &mesh, const std::string &id)
@@ -523,10 +588,21 @@ TEST(ObstacleReconstruction, OptionalLocalScanRetainsObstacleGeometry)
     if (!input) GTEST_SKIP() << "Set RM_OBSTACLE_SAMPLE_FILE to validate a local scan.";
     CommandService service;
     ASSERT_EQ(finish(service, service.submitImport(std::filesystem::path(input))).state, TaskState::Succeeded);
-    const auto task = finish(service, service.submitRecognizedReconstruct(false, service.project().revision));
+    PlateBuildOptions options;
+    options.generateObstacles = false;
+    const auto disabled = finish(service, service.submitRecognizedReconstruct(options, service.project().revision));
+    ASSERT_EQ(disabled.state, TaskState::Succeeded) << disabled.message;
+    const auto workpiece = service.project().model;
+    ASSERT_TRUE(workpiece);
+    EXPECT_FALSE(workpiece->recognitionOptions.generateObstacles);
+    EXPECT_TRUE(workpiece->obstacleParts.empty());
+    const auto task = finish(service, service.submitRecognizedReconstruct(PlateBuildOptions{}, service.project().revision));
     ASSERT_EQ(task.state, TaskState::Succeeded) << task.message;
     auto snapshot = service.project();
     ASSERT_TRUE(snapshot.model);
+    EXPECT_TRUE(snapshot.model->recognitionOptions.generateObstacles);
+    EXPECT_EQ(snapshot.model->solidCount, workpiece->solidCount + snapshot.model->obstacleParts.size());
+    EXPECT_EQ(snapshot.model->plates.size(), workpiece->plates.size());
     const auto filename=std::filesystem::path(input).filename();
     if (filename=="reverse_modeling_result-20260922-08-17-37.pcd")
     {

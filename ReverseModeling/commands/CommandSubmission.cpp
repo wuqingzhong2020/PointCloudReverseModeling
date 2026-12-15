@@ -148,6 +148,7 @@ std::string CommandService::submitRecognizedReconstruct(const PlateBuildOptions 
                             {"perpendicular", o.perpendicularHypothesis},
                             {"max_slot_width", o.maximumSlotWidthMm},
                             {"max_base_width", o.maximumBaseWidthMm},
+                            {"obstacles", o.generateObstacles},
                             {"obstacle_exclusion", o.obstacleExclusionDistanceMm}},
                            revision);
 }

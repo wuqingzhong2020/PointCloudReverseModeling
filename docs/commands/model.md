@@ -62,7 +62,7 @@ model.delete --parts '["imported-part-1","imported-part-3"]'
 按点云识别板厚重建
 
 ```text
-model.reconstruct [--type hbeam|tbar|other] [--mirror false] [--end-tolerance 30] [--web-holes true] [--min-hole-radius 5] [--obstacle-exclusion 1]
+model.reconstruct [--type hbeam|tbar|other] [--mirror false] [--end-tolerance 30] [--web-holes true] [--min-hole-radius 5] [--obstacles true] [--obstacle-exclusion 1]
 model.reconstruct --help
 ```
 
@@ -70,8 +70,9 @@ model.reconstruct --help
 
 | 参数 | 绑定 | 类型 | 约束 | 必填 / 默认 | 单位 | 说明 |
 | --- | --- | --- | --- | --- | --- | --- |
-| type | --type | enum | ['hbeam', 'tbar', 'other'] | 默认 hbeam |  | 重建工件类型；other 为俯视底板焊件，按直线/圆弧顶边垂直投影恢复连接，保留独立障碍物 |
-| obstacle_exclusion | --obstacle-exclusion | float | [[0.0, 1000.0]] | 默认 1.0 | mm | 排除距钢板表面不超过该距离的点，超出部分仍可识别为障碍物；默认 1 mm，0 关闭该距离过滤 |
+| type | --type | enum | ['hbeam', 'tbar', 'other'] | 默认 hbeam |  | 重建工件类型。other 为俯视底板焊件，按直线/圆弧顶边垂直投影恢复连接。 |
+| obstacles | --obstacles | bool |  | 默认 True |  | 是否从剩余点云自动生成障碍物。默认开启。出现误识别时可设为 false，只重建工件。 |
+| obstacle_exclusion | --obstacle-exclusion | float | [[0.0, 1000.0]] | 默认 1.0 | mm | 仅在 --obstacles true 时生效。排除距钢板表面不超过该距离的点，默认 1 mm。设为 0 仅关闭距离过滤。 |
 | on_ground | --on-ground | bool |  | 默认 True |  | T 排置于地面；关闭表示台架 |
 | regular_upper_surface | --regular-upper-surface | bool |  | 默认 True |  | T 排规则顶边；异形直 T 关闭 |
 | projection_onto_border | --projection-onto-border | bool |  | 默认 False |  | T 排端边投影到底板边界 |
@@ -92,7 +93,11 @@ model.reconstruct --mirror false --end-tolerance 30
 ```
 
 ```
-rm.execute("model.reconstruct", mirror=False)
+model.reconstruct --obstacles false
+```
+
+```
+rm.execute("model.reconstruct", mirror=False, obstacles=False)
 ```
 
 ## model.parametric

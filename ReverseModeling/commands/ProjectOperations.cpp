@@ -575,10 +575,14 @@ std::string ProjectOperations::submitRecognizedReconstruct(const PlateBuildOptio
                                                 : cached && cached->type == "hbeam"
                                                     ? *cached
                                                     : recognizePlates(*cloud, estimate, stop, recognizeProgress);
+                             const double plateWeight = options.generateObstacles ? 0.25 : 0.65;
                              auto model = buildRecognizedPlates(recognition, options, stop,
-                                 [&](double p, auto message) { progress(0.3 + 0.25 * p, message); });
-                             model = reconstructModelObstacles(*model, *cloud, recognition, stop,
-                                 [&](double p, auto message) { progress(0.55 + 0.4 * p, message); });
+                                 [&](double p, auto message) { progress(0.3 + plateWeight * p, message); });
+                             if (options.generateObstacles)
+                             {
+                                 model = reconstructModelObstacles(*model, *cloud, recognition, stop,
+                                     [&](double p, auto message) { progress(0.55 + 0.4 * p, message); });
+                             }
                              model = associateModelCloud(*model, *cloud, stop);
                              checkCancelled(stop);
                              std::unique_lock lock(state->stateMutex);

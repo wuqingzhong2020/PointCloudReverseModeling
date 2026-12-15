@@ -43,6 +43,8 @@ class ReconstructionPanel final : public QWidget
     QCheckBox *m_webHoles;
     QDoubleSpinBox *m_minimumHoleRadius;
     QDoubleSpinBox *m_endOverhangTolerance;
+    QWidget *m_obstacleOptions;
+    QCheckBox *m_generateObstacles;
     QDoubleSpinBox *m_obstacleExclusionDistance;
     QPushButton *m_restore;
     bool m_hasEdits{};

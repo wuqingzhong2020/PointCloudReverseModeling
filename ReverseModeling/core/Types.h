@@ -165,6 +165,7 @@ struct PlateBuildOptions {
     double maximumSlotWidthMm{50.0};
     double maximumBaseWidthMm{250.0};
     double obstacleExclusionDistanceMm{1.0}; // 钢板附近的障碍物排除距离，单位 mm。
+    bool generateObstacles{true}; // 默认尝试识别障碍物，关闭时全局重建只生成工件。
     bool operator==(const PlateBuildOptions &) const = default;
 };
 

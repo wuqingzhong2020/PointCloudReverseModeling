@@ -191,6 +191,7 @@ json toJson(const ProjectSnapshot& project) {
                 {"perpendicularHypothesis", m.recognitionOptions.perpendicularHypothesis},
                 {"maximumSlotWidthMm", m.recognitionOptions.maximumSlotWidthMm},
                 {"maximumBaseWidthMm", m.recognitionOptions.maximumBaseWidthMm},
+                {"generateObstacles", m.recognitionOptions.generateObstacles},
                 {"obstacleExclusionDistanceMm", m.recognitionOptions.obstacleExclusionDistanceMm}};
             for (const auto &[id, frame] : m.recognizedPartFrames)
                 result["model"]["recognizedPartFrames"][id] = frameJson(frame);
