@@ -302,9 +302,10 @@ std::vector<ModelDisplayPart> makeModelDisplayParts(
             ? observed->normalAxis : 0;
         part.labelFaces = labelFaces(part, modelPartFrame(model, part.id), displayOrigin, normalAxis);
         const PlateThicknessInfo *anchor = nullptr;
-        if (const auto info = model.thicknessOverrides.find(part.id); info != model.thicknessOverrides.end())
-            anchor = &info->second;
+        // 锚点与数字使用相同的优先级，避免显示手动厚度时却沿自动识别的方向标注。
         if (const auto info = model.importedThicknesses.find(part.id); info != model.importedThicknesses.end())
+            anchor = &info->second;
+        if (const auto info = model.thicknessOverrides.find(part.id); info != model.thicknessOverrides.end())
             anchor = &info->second;
         if (anchor)
         {

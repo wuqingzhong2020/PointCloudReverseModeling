@@ -4,11 +4,13 @@
 #include <array>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include <TopoDS_Compound.hxx>
 #include <TopoDS_Shape.hxx>
+#include <gp_Dir.hxx>
 
 #include "geometry/Geometry.h"
 
@@ -17,6 +19,13 @@ namespace reverse::detail
 struct LocalPlateSource;
 namespace model
 {
+// 快照共享只读原始拓扑。连续改厚始终从同一实体和中面计算，避免重新选轴和累积变形。
+struct ThicknessBaseline
+{
+    TopoDS_Shape shape;
+    PlateThicknessInfo info;
+};
+
 struct Plate
 {
     std::string id;
@@ -24,6 +33,17 @@ struct Plate
     Vec3 minimum;
     Vec3 maximum;
     TopoDS_Shape shape;
+    std::optional<ThicknessBaseline> thicknessBaseline{};
+
+    PlateThicknessInfo currentThickness(const ModelSummary &summary) const;
+    std::optional<gp_Dir> thicknessAxis() const;
+    // 外扩、开孔和板角处理保留原板厚方向，切割、重建等操作重新识别。
+    void replaceOutline(const TopoDS_Shape &replacement, ModelSummary &summary);
+    void replaceShape(const TopoDS_Shape &replacement)
+    {
+        shape = replacement;
+        thicknessBaseline.reset();
+    }
 };
 } // namespace model
 } // namespace reverse::detail

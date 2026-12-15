@@ -24,7 +24,7 @@
 
 namespace reverse::detail
 {
-TopoDS_Shape expandPlateContour(const TopoDS_Shape &source, double distanceMm)
+TopoDS_Shape expandPlateContour(const TopoDS_Shape &source, double distanceMm, std::optional<gp_Dir> axis)
 {
     if (!std::isfinite(distanceMm) || distanceMm < 0.001 || distanceMm > 1e6)
     {
@@ -35,7 +35,7 @@ TopoDS_Shape expandPlateContour(const TopoDS_Shape &source, double distanceMm)
         throw GeometryError("not_solid", "外扩轮廓需要等厚实体板件，不能修改观测面或开放曲面。");
     }
     const auto copy = BRepBuilderAPI_Copy(source, true, false).Shape();
-    const auto profile = plateProfile(copy);
+    const auto profile = plateProfile(copy, axis);
     const auto front = TopoDS::Face(profile.front.Oriented(TopAbs_FORWARD));
     const auto outer = BRepTools::OuterWire(front);
     BRepOffsetAPI_MakeOffset offset(BRepBuilderAPI_MakeFace(profile.plane, outer, true).Face(), GeomAbs_Intersection);

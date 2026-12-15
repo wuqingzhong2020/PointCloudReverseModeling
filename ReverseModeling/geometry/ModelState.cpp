@@ -159,6 +159,41 @@ void appendMesh(const TopoDS_Shape &shape, std::uint32_t partIndex, MeshData &me
     }
 }
 
+PlateThicknessInfo Plate::currentThickness(const ModelSummary &summary) const
+{
+    // 只有保留改厚基准的板件才有沿原法向校验过的当前厚度。
+    if (thicknessBaseline)
+        return summary.thicknessOverrides.at(id);
+    return detail::inspectPlateThickness(shape);
+}
+
+std::optional<gp_Dir> Plate::thicknessAxis() const
+{
+    if (!thicknessBaseline)
+        return std::nullopt;
+    const auto &n = thicknessBaseline->info.normal;
+    return gp_Dir(n.x, n.y, n.z);
+}
+
+void Plate::replaceOutline(const TopoDS_Shape &replacement, ModelSummary &summary)
+{
+    if (const auto axis = thicknessAxis())
+    {
+        auto &current = summary.thicknessOverrides.at(id);
+        const auto measured = detail::inspectPlateThickness(replacement, axis);
+        if (std::abs(measured.thicknessMm - current.thicknessMm) > std::max(1e-5, current.thicknessMm * 1e-6))
+            throw GeometryError("thickness_failed", "轮廓编辑改变了原板厚，整批未应用。");
+        current = measured;
+        thicknessBaseline.emplace(replacement, current);
+    }
+    else if (auto current = summary.thicknessOverrides.find(id); current != summary.thicknessOverrides.end())
+    {
+        // 镜像、补板等操作也可能留有手动标注，锚点需要随新轮廓更新。
+        current->second = detail::inspectPlateThickness(replacement);
+    }
+    shape = replacement;
+}
+
 // 在后台发布几何快照前统一更新导入板厚，避免镜像、拆分、开孔和刚体变换后出现旧标签。
 // 不把自动识别结果写入手动厚度记录；不能确定等厚主面的部件仍可正常导入和显示。
 std::shared_ptr<const Model> publishModel(std::shared_ptr<Model::Impl> result, std::stop_token stop)
@@ -174,7 +209,7 @@ std::shared_ptr<const Model> publishModel(std::shared_ptr<Model::Impl> result, s
                 continue;
             try
             {
-                thicknesses.emplace(part.id, detail::inspectPlateThickness(part.shape));
+                thicknesses.emplace(part.id, part.currentThickness(result->summary));
             }
             catch (const GeometryError &error)
             {

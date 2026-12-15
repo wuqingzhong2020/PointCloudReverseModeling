@@ -68,7 +68,8 @@ TopoDS_Shape united(const TopoDS_Shape &a, const TopoDS_Shape &b)
         throw GeometryError("disconnected_plate", "板件没有形成一个连通实体，请减小间隙或检查目标板。");
     return solids.front();
 }
-TopoDS_Face contactFace(const TopoDS_Shape &source, const TopoDS_Shape &target, PlateContact &contact)
+TopoDS_Face contactFace(const TopoDS_Shape &source, const TopoDS_Shape &target, PlateContact &contact,
+                        std::optional<gp_Dir> axis)
 {
     NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> faces;
     TopExp::MapShapes(target, TopAbs_FACE, faces);
@@ -79,7 +80,7 @@ TopoDS_Face contactFace(const TopoDS_Shape &source, const TopoDS_Shape &target, 
             throw GeometryError("invalid_target_face", "目标面不存在或不是平面，请重新选择目标面。");
         return TopoDS::Face(faces(static_cast<int>(contact.face)));
     }
-    const auto profile = plateProfile(source);
+    const auto profile = plateProfile(source, axis);
     double best = 1e100;
     int found = 0;
     bool tied = false;
@@ -115,9 +116,10 @@ TopoDS_Face contactFace(const TopoDS_Shape &source, const TopoDS_Shape &target, 
     contact.face = found;
     return TopoDS::Face(faces(found));
 }
-TopoDS_Shape extend(const TopoDS_Shape &source, const TopoDS_Face &target, double maximum, double tolerance)
+TopoDS_Shape extend(const TopoDS_Shape &source, const TopoDS_Face &target, double maximum, double tolerance,
+                    std::optional<gp_Dir> axis)
 {
-    const auto profile = plateProfile(source);
+    const auto profile = plateProfile(source, axis);
     const auto plane = BRepAdaptor_Surface(target).Plane();
     gp_Vec dir(plane.Axis().Direction()), normal(profile.plane.Axis().Direction());
     dir -= normal * dir.Dot(normal);
@@ -216,16 +218,17 @@ gp_Dir longDirection(const TopoDS_Shape &shape, const gp_Dir &normal)
         throw GeometryError("merge_axes_missing", "没有可确认面内方向的直线边，不能自动校正合并方向。");
     return direction;
 }
-TopoDS_Shape alignSource(const TopoDS_Shape &source, const TopoDS_Shape &target, const PlateEdit &r)
+TopoDS_Shape alignSource(const TopoDS_Shape &source, const TopoDS_Shape &target, const PlateEdit &r,
+                         std::optional<gp_Dir> axis, std::optional<gp_Dir> targetAxis)
 {
-    const auto a = inspectPlateThickness(source), b = inspectPlateThickness(target);
+    const auto a = inspectPlateThickness(source, axis), b = inspectPlateThickness(target, targetAxis);
     gp_Dir na(a.normal.x, a.normal.y, a.normal.z), nb(b.normal.x, b.normal.y, b.normal.z);
     if (na.Dot(nb) < 0)
         na.Reverse();
     const double angle = na.Angle(nb);
     if (angle > r.normalAngle * std::numbers::pi / 180 + 1e-8)
         throw GeometryError("merge_angle", "板面夹角超出法向容差，不能合并。");
-    auto shape = resizePlateThickness(source, b.thicknessMm);
+    auto shape = resizePlateThickness(source, a, b.thicknessMm);
     const gp_Pnt pivot(a.centerMm.x, a.centerMm.y, a.centerMm.z);
     if (angle > 1e-9)
     {
@@ -259,7 +262,8 @@ void prepareDirectPlateEdit(const std::map<std::string, TopoDS_Shape> &shapes, P
     prepareAssemblyPlateEdit(shapes, request, stop);
 }
 
-PlateShapeEdit editPlateShapes(const std::map<std::string, TopoDS_Shape> &shapes, PlateEdit &r, std::stop_token stop)
+PlateShapeEdit editPlateShapes(const std::map<std::string, TopoDS_Shape> &shapes, PlateEdit &r, std::stop_token stop,
+                               const std::map<std::string, gp_Dir> &thicknessAxes)
 {
     if (r.operation == "cross")
         return optimizeCrossPlateShapes(shapes, r, stop);
@@ -295,6 +299,12 @@ PlateShapeEdit editPlateShapes(const std::map<std::string, TopoDS_Shape> &shapes
     validateIds(r.contacts, [](const auto &c) { return c.part; });
     validateIds(r.cuts, [](const auto &c) { return c.part; });
     validateIds(r.holes, [](const auto &h) { return h.partId; });
+    const auto axisFor = [&](const std::string &id) -> std::optional<gp_Dir>
+    {
+        const auto it = thicknessAxes.find(id);
+        return it == thicknessAxes.end() ? std::nullopt : std::optional{it->second};
+    };
+    const auto targetAxis = axisFor(r.target);
     PlateShapeEdit result;
     TopoDS_Shape merged = relation ? BRepBuilderAPI_Copy(shapes.at(r.target), true, false).Shape() : TopoDS_Shape{};
     for (const auto &id : ids)
@@ -303,8 +313,9 @@ PlateShapeEdit editPlateShapes(const std::map<std::string, TopoDS_Shape> &shapes
         try
         {
             const auto &source = shapes.at(id);
+            const auto axis = axisFor(id);
             if (r.operation != "repair")
-                (void)inspectPlateThickness(source);
+                (void)inspectPlateThickness(source, axis);
             auto shape = BRepBuilderAPI_Copy(source, true, false).Shape();
             std::vector<TopoDS_Shape> replacements;
             if (r.operation == "repair")
@@ -321,7 +332,7 @@ PlateShapeEdit editPlateShapes(const std::map<std::string, TopoDS_Shape> &shapes
                     std::find_if(r.holes.begin(), r.holes.end(), [&](const auto &h) { return h.partId == id; });
                 if (it == r.holes.end())
                     throw GeometryError("missing_hole", "缺少该板的底边/孔设置。");
-                shape = cutPlateHole(shape, *it, stop);
+                shape = cutPlateHole(shape, *it, stop, axis);
             }
             else if (r.operation == "crop" || r.operation == "trim")
             {
@@ -342,7 +353,7 @@ PlateShapeEdit editPlateShapes(const std::map<std::string, TopoDS_Shape> &shapes
                         std::find_if(r.contacts.begin(), r.contacts.end(), [&](const auto &c) { return c.part == id; });
                     if (contact == r.contacts.end())
                         throw GeometryError("missing_contact", "请选择目标接触面。");
-                    const auto face = contactFace(shape, shapes.at(r.target), *contact);
+                    const auto face = contactFace(shape, shapes.at(r.target), *contact, axis);
                     cut = cutPlane(id, BRepAdaptor_Surface(face).Plane(), cut.positive);
                     const double sign = cut.positive ? 1 : -1;
                     cut.origin.x += cut.normal.x * r.clearance * sign;
@@ -362,7 +373,7 @@ PlateShapeEdit editPlateShapes(const std::map<std::string, TopoDS_Shape> &shapes
             else if (r.operation == "split")
             {
                 const auto &target = shapes.at(r.target);
-                const auto profile = plateProfile(target);
+                const auto profile = plateProfile(target, targetAxis);
                 BRepAlgoAPI_Common overlap;
                 overlap.SetNonDestructive(true);
                 overlap.SetArguments({shape});
@@ -400,7 +411,8 @@ PlateShapeEdit editPlateShapes(const std::map<std::string, TopoDS_Shape> &shapes
                     r.contacts.push_back({id, 0});
                     contact = std::prev(r.contacts.end());
                 }
-                shape = extend(shape, contactFace(shape, shapes.at(r.target), *contact), r.maxDistance, r.tolerance);
+                const auto face = contactFace(shape, shapes.at(r.target), *contact, axis);
+                shape = extend(shape, face, r.maxDistance, r.tolerance, axis);
                 if (std::abs(plateVolume(shape) - plateVolume(source)) < 1e-5)
                 {
                     result.reports.push_back(id + "：已贴合，无变化。");
@@ -409,14 +421,15 @@ PlateShapeEdit editPlateShapes(const std::map<std::string, TopoDS_Shape> &shapes
             }
             else if (r.operation == "merge")
             {
-                shape = alignSource(shape, shapes.at(r.target), r);
+                shape = alignSource(shape, shapes.at(r.target), r, axis, targetAxis);
                 BRepExtrema_DistShapeShape d(shape, shapes.at(r.target));
                 if (!d.IsDone() || d.Value() > r.maxGap + 1e-6)
                     throw GeometryError("merge_gap", "源板与目标板的间隙超出允许值。");
                 if (d.Value() > 1e-6)
                 {
                     PlateContact c{id, 0};
-                    shape = extend(shape, contactFace(shape, shapes.at(r.target), c), r.maxGap, 1e-6);
+                    const auto face = contactFace(shape, shapes.at(r.target), c, targetAxis);
+                    shape = extend(shape, face, r.maxGap, 1e-6, targetAxis);
                 }
                 merged = united(merged, shape);
                 result.replacements[id] = {};

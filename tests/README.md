@@ -42,7 +42,7 @@ ctest --preset windows-release
 
 T 排专项测试：`ReverseServiceTests.exe --gtest_filter=TBarRecognition.*`。用尺寸已知的合成点云验证直/斜板、异形槽口、地面/台架过滤、多工件、未定厚观测面、参数和取消、撤销重做、命令重放与 STEP 回读。用户样例生成器与尺寸说明见[主业务指南](../ReverseModeling/README.md#t-排点云重建)。
 
-STEP/CWRM 板厚测试：`ReverseServiceTests.exe --gtest_filter=PlateThickness*:FileExchange.*:MirrorCompletion.*`，覆盖导入板厚、数字标签锚点、带孔与样条斜接板的厚度修改、单位换算、旋转、镜像、撤销/重做和双格式导出回读。设置 `RM_PLATE_SAMPLE_DIRECTORY` 为本机样例目录（例如 `D:/work/samples`）后，额外逐件验证 `test1.step`、`test2.cwrm`、`test3.cwrm`、`孔.step`。
+STEP/CWRM 板厚测试：`ReverseServiceTests.exe --gtest_filter=PlateThickness*:FileExchange.*:MirrorCompletion.*`，覆盖共面片与标注锚点、连续改厚超过板宽后回调、旋转和外扩后的改厚、带孔斜切板平面拾取、单位换算、镜像、撤销/重做和双格式导出回读。另用 `PlateHoles.*` 检查加厚后的单件与批量开孔，恢复原厚度时应保留孔。设置 `RM_PLATE_SAMPLE_DIRECTORY` 为本机样例目录（例如 `D:/work/samples`）后，额外逐件验证 `test1.step`、`test2.cwrm`、`test3.cwrm`、`孔.step`。
 
 全部镜像补全的工件选择测试：`ReverseServiceTests.exe --gtest_filter=MirrorCompletion.*`。覆盖传递连接、接触误差、孔内障碍物、独立工件、旋转平移、取消及版本过期；验证连通检查不写入历史，最终命令只录制所选工件，支持整体撤销/重做和脚本回放。
 

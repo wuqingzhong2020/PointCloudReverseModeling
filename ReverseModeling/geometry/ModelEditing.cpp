@@ -20,6 +20,7 @@
 #include <Standard_Failure.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopLoc_Location.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
 #include <gp_Trsf.hxx>
 
@@ -59,7 +60,7 @@ class EdgeProgress final : public Message_ProgressIndicator
 };
 
 TopoDS_Shape treatSolidEdges(const TopoDS_Shape &source, const EdgeTreatmentTarget &target, EdgeTreatmentKind kind,
-                             double sizeMm, std::stop_token stop)
+                             double sizeMm, std::stop_token stop, std::optional<gp_Dir> axis)
 {
     if (source.ShapeType() != TopAbs_SOLID)
         throw GeometryError("not_solid", "圆角 / 倒角需要实体部件，观测面或开放曲面不支持此操作。");
@@ -67,7 +68,7 @@ TopoDS_Shape treatSolidEdges(const TopoDS_Shape &source, const EdgeTreatmentTarg
         throw GeometryError("empty_edges", "参数 --edges 至少需要一条边。");
     // 在当前实体副本上处理，任何失败都不会触碰预览源和撤销快照。
     auto shape = BRepBuilderAPI_Copy(source, true, false).Shape();
-    const auto selected = detail::plateOutlineCornerEdges(shape, target.edges);
+    const auto selected = detail::plateOutlineCornerEdges(shape, target.edges, axis);
     Handle(EdgeProgress) indicator = new EdgeProgress(stop);
     const auto build = [&](auto &operation)
     {
@@ -131,7 +132,9 @@ std::shared_ptr<const Model> treatModelEdges(const Model &model, const EdgeTreat
                                            [&](const auto &p) { return p.id == currentPart; });
             if (part == result->plates.end())
                 throw GeometryError("unknown_part", "部件不存在。");
-            part->shape = treatSolidEdges(part->shape, target, request.kind, request.sizeMm, stop);
+            const auto treatedShape =
+                treatSolidEdges(part->shape, target, request.kind, request.sizeMm, stop, part->thicknessAxis());
+            part->replaceOutline(treatedShape, result->summary);
             auto &treated = result->summary.edgeTreatedParts;
             if (std::find(treated.begin(), treated.end(), currentPart) == treated.end())
                 treated.push_back(currentPart);
@@ -218,7 +221,7 @@ inspectModelThickness(const Model &model, const std::vector<std::string> &partId
                 result.emplace(id, *local);
             }
             else
-                result.emplace(id, detail::inspectPlateThickness(part->shape));
+                result.emplace(id, part->currentThickness(summary));
         }
         catch (const GeometryError &error)
         {
@@ -256,7 +259,7 @@ std::shared_ptr<const Model> changeModelThickness(const Model &model, const Plat
                 auto observed = std::find_if(result->summary.plates.begin(), result->summary.plates.end(),
                                              [&](const auto &plate) { return plate.id == part.id; });
                 const auto frame = modelPartFrame(result->summary, part.id);
-                if (auto steel = detail::inspectSteelSection(part.shape))
+                if (auto steel = part.thicknessBaseline ? std::nullopt : detail::inspectSteelSection(part.shape))
                 {
                     steel->thickness = request.thicknessMm;
                     part.shape = detail::buildSteelSection(*steel);
@@ -283,10 +286,19 @@ std::shared_ptr<const Model> changeModelThickness(const Model &model, const Plat
                                         frame.yAxis.y, frame.zAxis.y, frame.originMm.y, frame.xAxis.z, frame.yAxis.z,
                                         frame.zAxis.z, frame.originMm.z);
                     part.shape = BRepBuilderAPI_Transform(recognizedShape(*observed, stop), placement, true).Shape();
+                    if (observed->uprightFootprint.empty())
+                    {
+                        info->second.thicknessMm = request.thicknessMm;
+                        part.thicknessBaseline.emplace(part.shape, info->second);
+                    }
                 }
                 else
                 {
-                    part.shape = detail::resizePlateThickness(part.shape, request.thicknessMm);
+                    if (!part.thicknessBaseline)
+                        part.thicknessBaseline.emplace(part.shape, info->second);
+                    const auto &base = *part.thicknessBaseline;
+                    info->second = base.info;
+                    part.shape = detail::resizePlateThickness(base.shape, base.info, request.thicknessMm);
                     if (observed != result->summary.plates.end() && observed->id == "other-base")
                     {
                         // 底板向观测面下方增厚，焊接接触面与孔保持不动。
@@ -353,16 +365,12 @@ std::shared_ptr<const Model> expandModelContours(const Model &model, const Plate
             const auto info = selected.find(part.id);
             if (info != selected.end())
             {
-                part.shape = detail::expandPlateContour(part.shape, request.distanceMm);
+                const auto expanded = detail::expandPlateContour(part.shape, request.distanceMm, part.thicknessAxis());
+                part.replaceOutline(expanded, result->summary);
                 if (std::find(result->summary.contourExpandedParts.begin(), result->summary.contourExpandedParts.end(),
                               part.id) == result->summary.contourExpandedParts.end())
                 {
                     result->summary.contourExpandedParts.push_back(part.id);
-                }
-                // 已经手工修改的板厚标注跟随新轮廓质心；导入实体的几何板厚在发布时统一更新。
-                if (result->summary.thicknessOverrides.contains(part.id))
-                {
-                    result->summary.thicknessOverrides[part.id] = detail::inspectPlateThickness(part.shape);
                 }
             }
             else
@@ -394,7 +402,7 @@ std::vector<PlateHoleBase> inspectModelHoleBases(const Model &model, const std::
 {
     for (const auto &plate : model.implementation_->plates)
         if (plate.id == partId)
-            return detail::plateHoleBases(plate.shape);
+            return detail::plateHoleBases(plate.shape, plate.thicknessAxis());
     throw GeometryError("unknown_part", "部件不存在：" + partId);
 }
 
@@ -410,7 +418,8 @@ std::shared_ptr<const Model> addModelHole(const Model &model, const PlateHole &r
     std::string currentPart = request.partId;
     try
     {
-        part->shape = detail::cutPlateHole(part->shape, request, stop);
+        const auto cut = detail::cutPlateHole(part->shape, request, stop, part->thicknessAxis());
+        part->replaceOutline(cut, result->summary);
         auto &edited = result->summary.holeEditedParts;
         if (std::find(edited.begin(), edited.end(), request.partId) == edited.end())
             edited.push_back(request.partId);
@@ -467,6 +476,12 @@ std::shared_ptr<const Model> transformModelParts(const Model &model, const std::
             if (!operation.IsDone())
                 throw GeometryError("transform_failed", "部件几何变换失败。");
             plate.shape = operation.Shape();
+            if (auto &base = plate.thicknessBaseline)
+            {
+                base->shape = base->shape.Moved(TopLoc_Location(transform));
+                base->info.centerMm = transformPoint(delta, base->info.centerMm);
+                base->info.normal = transformVector(delta, base->info.normal);
+            }
             auto &accumulated = result->summary.partTransforms[plate.id];
             accumulated = composeTransforms(delta, accumulated);
             if (auto info = result->summary.thicknessOverrides.find(plate.id);

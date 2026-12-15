@@ -9,6 +9,7 @@
 #include <thread>
 
 #include <BRepAlgoAPI_Cut.hxx>
+#include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
@@ -96,6 +97,76 @@ TEST(PlateThickness, ChangesGeometryAboutMiddlePlaneAndCanChangeAgain)
     near(display(*source).front().boundsMinMm, {0, 0, 0});
     near(display(*source).front().boundsMaxMm, {200, 12, 100});
     EXPECT_TRUE(source->summary().thicknessOverrides.empty());
+}
+
+TEST(PlateThickness, RepeatedEditsKeepOriginalAxisEvenWhenThickerThanWidth)
+{
+    auto current = plate();
+    const auto id = current->summary().partIds.front();
+    const auto initial = inspectModelThickness(*current, {id}).at(id);
+    for (const double thickness : {25., 15., 5., 12., 150., 120., 12.})
+    {
+        SCOPED_TRACE(thickness);
+        current = changeModelThickness(*current, {{id}, thickness});
+        const auto measured = inspectModelThickness(*current, {id}).at(id);
+        near(measured.normal, initial.normal);
+        near(measured.centerMm, initial.centerMm);
+        EXPECT_NEAR(measured.thicknessMm, thickness, 1e-6);
+        EXPECT_NEAR(current->summary().importedThicknesses.at(id).thicknessMm, thickness, 1e-6);
+        EXPECT_NEAR(current->summary().volumeMm3, 200 * 100 * thickness, 1e-5);
+        const auto part = display(*current).front();
+        near(part.boundsMinMm, {0, 6 - thickness / 2, 0});
+        near(part.boundsMaxMm, {200, 6 + thickness / 2, 100});
+        ASSERT_TRUE(part.thicknessMm);
+        EXPECT_NEAR(*part.thicknessMm, thickness, 1e-6);
+        EXPECT_NEAR(std::abs(part.labelFaces[0].position.y - part.labelFaces[1].position.y), thickness, 1e-6);
+    }
+}
+
+TEST(PlateThickness, MovesBaselineWithPartAndReplacesItAfterContourEdit)
+{
+    const auto source = plate();
+    const auto id = source->summary().partIds.front();
+    const auto thick = changeModelThickness(*source, {{id}, 150});
+    ModelTransform rotation;
+    rotation.kind = ModelTransformKind::Rotate;
+    rotation.axis = RotationAxis::X;
+    rotation.angleDegrees = 37;
+    rotation.centerMm = {20, 30, 50};
+    const auto moved = transformModelParts(*thick, {id}, rotation);
+    const auto resized = changeModelThickness(*moved, {{id}, 20});
+    const auto frame = modelTransformFrame(rotation);
+    for (const auto &point : resized->mesh().keyPoints)
+    {
+        const auto local = inverseTransformPoint(frame, point.positionMm);
+        EXPECT_NEAR(std::abs(local.y - 6), 10, 1e-6);
+        EXPECT_NEAR(std::abs(local.z - 50), 50, 1e-6);
+    }
+    near(inspectModelThickness(*resized, {id}).at(id).centerMm, transformPoint(frame, {100, 6, 50}));
+    // 从旋转前的快照继续编辑，外扩后的轮廓必须成为新的改厚基准。
+    const auto expanded = expandModelContours(*thick, {{id}, 10});
+    near(display(*expanded).front().boundsMinMm, {-10, -69, -10});
+    near(display(*expanded).front().boundsMaxMm, {210, 81, 110});
+    EXPECT_NEAR(inspectModelThickness(*expanded, {id}).at(id).thicknessMm, 150, 1e-6);
+    const auto restored = changeModelThickness(*expanded, {{id}, 12});
+    const auto part = display(*restored).front();
+    near(part.boundsMinMm, {-10, 0, -10});
+    near(part.boundsMaxMm, {210, 12, 110});
+}
+
+TEST(PlateThickness, SplitCoplanarFacesUseWholePlateCenter)
+{
+    const auto left = BRepPrimAPI_MakeBox(100, 12, 100).Shape();
+    const auto right = BRepPrimAPI_MakeBox(gp_Pnt(100, 0, 0), 100, 12, 100).Shape();
+    const auto source = detail::modelFromShape(BRepAlgoAPI_Fuse(left, right).Shape(), "step", {}, {});
+    ASSERT_EQ(source->summary().solidCount, 1);
+    const auto id = source->summary().partIds.front();
+    const auto info = inspectModelThickness(*source, {id}).at(id);
+    EXPECT_NEAR(info.thicknessMm, 12, 1e-6);
+    near(info.centerMm, {100, 6, 50});
+    const auto edited = changeModelThickness(*source, {{id}, 20});
+    near(edited->summary().importedThicknesses.at(id).centerMm, {100, 6, 50});
+    EXPECT_NEAR(edited->summary().volumeMm3, 400000, 1e-5);
 }
 
 TEST(PlateThickness, PreservesThroughHoleAndRoundedOutline)
@@ -227,7 +298,18 @@ TEST(PlateThickness, SplineOutlineAndObliqueSidesKeepContoursAfterThicknessEditA
                               candidate.positionMm.z - expected.z) < 1e-5;
         }));
     }
-    const auto restored = changeModelThickness(*edited, {{id}, 12});
+    // 斜切板伸缩后，主面仍可供平面拾取和测量。
+    EXPECT_GE(edited->mesh().planarFaces.size(), 2u);
+    auto restored = edited;
+    for (const double thickness : {25., 5., 150., 120., 12.})
+    {
+        SCOPED_TRACE(thickness);
+        restored = changeModelThickness(*restored, {{id}, thickness});
+        const auto part = display(*restored).front();
+        EXPECT_NEAR(part.boundsMinMm.y, 6 - thickness / 2, 1e-5);
+        EXPECT_NEAR(part.boundsMaxMm.y, 6 + thickness / 2, 1e-5);
+        EXPECT_NEAR(restored->summary().volumeMm3, source->summary().volumeMm3 * thickness / 12, 1e-2);
+    }
     EXPECT_NEAR(restored->summary().volumeMm3, source->summary().volumeMm3, 1e-3);
     Files files;
     (void)exportStep(*edited, files.dir / "spline.step");
@@ -241,6 +323,16 @@ TEST(PlateThickness, SplineOutlineAndObliqueSidesKeepContoursAfterThicknessEditA
         const auto again = changeModelThickness(*imported, {imported->summary().partIds, 15});
         EXPECT_NEAR(again->summary().volumeMm3, source->summary().volumeMm3 * 15 / 12, 1e-2);
     }
+}
+
+TEST(PlateThickness, LocalBossDoesNotBecomeFullThickness)
+{
+    const auto plateShape = BRepPrimAPI_MakeBox(200, 12, 100).Shape();
+    const auto boss = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(100, 12, 50), gp_Dir(0, 1, 0)), 15, 5).Shape();
+    const auto model = detail::modelFromShape(BRepAlgoAPI_Fuse(plateShape, boss).Shape(), "step", {}, {});
+    ASSERT_EQ(model->summary().solidCount, 1);
+    EXPECT_TRUE(model->summary().importedThicknesses.empty());
+    EXPECT_THROW((void)changeModelThickness(*model, {model->summary().partIds, 25}), GeometryError);
 }
 
 TEST(PlateThickness, SlopingMainFaceDoesNotBecomeAnEndToEndThickness)
@@ -340,6 +432,29 @@ TEST(PlateThicknessCommands, ImportedStepAndCwrmLabelsSupportEditUndoRedoAndRoun
         EXPECT_NEAR(reread->summary().volumeMm3, edited.model->volumeMm3, 1e-3);
         EXPECT_TRUE(reread->summary().thicknessOverrides.empty());
     }
+}
+
+TEST(PlateThicknessCommands, UndoRedoKeepsAxisForNextEdit)
+{
+    Files files;
+    (void)exportStep(*plate(), files.dir / "plate.step");
+    CommandService service;
+    ASSERT_EQ(wait(service, service.submitImport(files.dir / "plate.step")).state, TaskState::Succeeded);
+    const auto ids = service.project().model->partIds;
+    const auto resize = [&](double thickness) {
+        return wait(service, service.submitThickness({ids, thickness}, service.project().revision)).state;
+    };
+    ASSERT_EQ(resize(150), TaskState::Succeeded);
+    ASSERT_EQ(wait(service, service.submitLine("project.undo")).state, TaskState::Succeeded);
+    ASSERT_EQ(wait(service, service.submitLine("project.redo")).state, TaskState::Succeeded);
+    const auto current = wait(service, service.submitThicknessInspection(ids, service.project().revision));
+    ASSERT_EQ(current.state, TaskState::Succeeded);
+    EXPECT_NEAR(current.plateThicknesses.at(ids.front()).thicknessMm, 150, 1e-6);
+    ASSERT_EQ(resize(120), TaskState::Succeeded);
+    const auto project = service.project();
+    const auto part = workbench::makeModelDisplayParts(*project.mesh, *project.model, {}).front();
+    near(part.boundsMinMm, {0, -54, 0});
+    near(part.boundsMaxMm, {200, 66, 100});
 }
 
 TEST(PlateThicknessCommands, PreviewApplyHistoryRecordingAndReplay)

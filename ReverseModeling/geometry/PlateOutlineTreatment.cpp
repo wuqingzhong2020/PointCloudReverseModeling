@@ -42,14 +42,17 @@ constexpr double distanceTolerance = 1e-5;
     throw GeometryError("unsupported_plate_outline", "需要等厚实体板件（两个平行主面），不支持曲面板或变厚板。");
 }
 
-PlateProfile inspectProfile(const TopoDS_Shape &shape)
+PlateProfile inspectProfile(const TopoDS_Shape &shape, std::optional<gp_Dir> axis)
 {
     PlateProfile profile;
     double largestArea = 0;
     for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next())
     {
         const auto face = TopoDS::Face(it.Current());
-        if (BRepAdaptor_Surface(face).GetType() != GeomAbs_Plane)
+        const BRepAdaptor_Surface surface(face);
+        // 改厚后侧面可能更大，已知板厚方向时只在原主面方向选面。
+        if (surface.GetType() != GeomAbs_Plane ||
+            (axis && std::abs(surface.Plane().Axis().Direction().Dot(*axis)) < 1 - angularTolerance))
         {
             continue;
         }
@@ -146,13 +149,14 @@ bool sharesVertex(const TopoDS_Edge &a, const TopoDS_Edge &b)
 }
 } // namespace
 
-PlateProfile plateProfile(const TopoDS_Shape &shape)
+PlateProfile plateProfile(const TopoDS_Shape &shape, std::optional<gp_Dir> axis)
 {
-    return inspectProfile(shape);
+    return inspectProfile(shape, axis);
 }
 
 std::vector<TopoDS_Edge> plateOutlineCornerEdges(const TopoDS_Shape &shape,
-                                               const std::vector<std::uint32_t> &indices)
+                                                const std::vector<std::uint32_t> &indices,
+                                                std::optional<gp_Dir> axis)
 {
     ShapeMap edges;
     TopExp::MapShapes(shape, TopAbs_EDGE, edges);
@@ -163,7 +167,7 @@ std::vector<TopoDS_Edge> plateOutlineCornerEdges(const TopoDS_Shape &shape,
             throw GeometryError("unknown_edge", "边编号不存在（从 1 开始）：" + std::to_string(index));
         }
     }
-    const auto profile = plateProfile(shape);
+    const auto profile = plateProfile(shape, axis);
     const auto normal = profile.plane.Axis().Direction();
     ShapeMap boundary;
     TopExp::MapShapes(profile.front, TopAbs_EDGE, boundary);

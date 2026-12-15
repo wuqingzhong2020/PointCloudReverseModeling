@@ -2,11 +2,14 @@
 #pragma once
 #include "core/Types.h"
 #include <TopoDS_Shape.hxx>
+#include <gp_Dir.hxx>
+#include <optional>
 #include <stop_token>
 namespace reverse::detail
 {
-std::vector<PlateHoleBase> plateHoleBases(const TopoDS_Shape &shape);
+std::vector<PlateHoleBase> plateHoleBases(const TopoDS_Shape &shape, std::optional<gp_Dir> axis = std::nullopt);
 // 纯刀具构造，不执行布尔运算；绿色位置预览与实际切孔共用，坐标单位为 mm。
 std::vector<TopoDS_Shape> plateHoleTools(const PlateHoleBase &base, const PlateHole &request);
-TopoDS_Shape cutPlateHole(const TopoDS_Shape &shape, const PlateHole &request, std::stop_token stop);
+TopoDS_Shape cutPlateHole(const TopoDS_Shape &shape, const PlateHole &request, std::stop_token stop,
+                          std::optional<gp_Dir> axis = std::nullopt);
 } // namespace reverse::detail

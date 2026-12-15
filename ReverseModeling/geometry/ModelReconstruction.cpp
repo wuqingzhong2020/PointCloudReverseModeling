@@ -227,7 +227,7 @@ std::shared_ptr<const Model> reconstructLocalParts(const Model &model, const Clo
                     rebuilt = detail::rebuildLocalShape(remaining, support, thickness, request, stop);
                     supportCount = remaining.size();
                 }
-                part.shape = rebuilt.shape;
+                part.replaceShape(rebuilt.shape);
                 const auto boxBounds = bounds(part.shape);
                 part.minimum = {boxBounds[0], boxBounds[1], boxBounds[2]};
                 part.maximum = {boxBounds[3], boxBounds[4], boxBounds[5]};
@@ -347,7 +347,7 @@ std::shared_ptr<const Model> buildModelByPoints(const Model *source, const Point
                 auto part = old;
                 if (i)
                     part.id = old.id + "-split-" + std::to_string(summary.nextSplitId++);
-                part.shape = solids[i];
+                part.replaceShape(solids[i]);
                 parts.push_back(part);
                 summary.editSources[part.id] = {old.id};
                 summary.contourExpandedParts.push_back(part.id);

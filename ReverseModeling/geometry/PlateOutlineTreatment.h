@@ -2,9 +2,11 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include <TopoDS_Face.hxx>
+#include <gp_Dir.hxx>
 #include <gp_Pln.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Shape.hxx>
@@ -17,7 +19,8 @@ struct PlateProfile
     gp_Pln plane;
     double thickness{};
 };
-PlateProfile plateProfile(const TopoDS_Shape &shape);
+PlateProfile plateProfile(const TopoDS_Shape &shape, std::optional<gp_Dir> axis = std::nullopt);
 std::vector<TopoDS_Edge> plateOutlineCornerEdges(const TopoDS_Shape &shape,
-                                               const std::vector<std::uint32_t> &indices);
+                                                const std::vector<std::uint32_t> &indices,
+                                                std::optional<gp_Dir> axis = std::nullopt);
 }

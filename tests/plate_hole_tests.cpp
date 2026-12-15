@@ -3,6 +3,7 @@
 #include "geometry/Geometry.h"
 #include "geometry/ModelImport.h"
 #include "geometry/PlateHoles.h"
+#include "geometry/PlateEditing.h"
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepGProp.hxx>
@@ -95,6 +96,26 @@ TEST(PlateHoles, RoundWeldCutsConcaveQuarterCirclesAndPreservesThickness)
     const auto single = addModelHole(*source, request);
     EXPECT_NEAR(source->summary().volumeMm3 - single->summary().volumeMm3, std::numbers::pi * 20 * 20 / 4 * 12, 1e-5);
 }
+TEST(PlateHoles, SingleAndBatchHolesKeepThicknessAxisAndSurviveResizing)
+{
+    const auto source = plate();
+    const auto id = source->summary().partIds.front();
+    const auto thick = changeModelThickness(*source, {{id}, 150});
+    const auto hole = requestFor(*thick);
+    PlateEdit batch;
+    batch.operation = "holes";
+    batch.parts = {id};
+    batch.holes = {hole};
+    for (const auto &edited : {addModelHole(*thick, hole), editModelPlates(*thick, batch).model})
+    {
+        EXPECT_NEAR(inspectModelThickness(*edited, {id}).at(id).thicknessMm, 150, 1e-6);
+        const auto restored = changeModelThickness(*edited, {{id}, 12});
+        thicknessAndSolids(*restored);
+        EXPECT_NEAR(source->summary().volumeMm3 - restored->summary().volumeMm3,
+                    std::numbers::pi * 20 * 20 / 2 * 12, 1e-5);
+    }
+}
+
 TEST(PlateHoles, PreviewToolsMatchActualCutForAllHoleShapes)
 {
     const auto source = plate();

@@ -135,7 +135,7 @@ std::shared_ptr<const Model> completeModelMirror(const Model &model, const Mirro
             {
                 auto target = std::find_if(result->plates.begin(), result->plates.end(),
                                            [&](const auto &p) { return p.id == id; });
-                target->shape = united;
+                target->replaceShape(united);
                 auto &completed = result->summary.mirrorCompletedParts;
                 if (std::find(completed.begin(), completed.end(), id) == completed.end())
                     completed.push_back(id);
@@ -200,7 +200,7 @@ std::shared_ptr<const Model> setModelStructuralSteel(const Model &model, const S
                 supports.push_back(p.shape);
         }
         const auto section = detail::structuralSteelSection(selected->shape, request, supports);
-        selected->shape = detail::buildSteelSection(section);
+        selected->replaceShape(detail::buildSteelSection(section));
         auto &summary = result->summary;
         summary.thicknessOverrides[request.partId] = detail::steelThickness(section);
         if (std::find(summary.contourExpandedParts.begin(), summary.contourExpandedParts.end(), request.partId) ==
@@ -321,6 +321,7 @@ PlateEditResult editModelPlates(const Model &model, PlateEdit request, std::stop
 {
     checkpoint(stop, progress, 0, "检查板件编辑范围");
     std::map<std::string, TopoDS_Shape> shapes;
+    std::map<std::string, gp_Dir> thicknessAxes;
     for (const auto &p : model.implementation_->plates)
     {
         if ((request.operation == "cross" || request.operation == "cap") &&
@@ -332,8 +333,10 @@ PlateEditResult editModelPlates(const Model &model, PlateEdit request, std::stop
             continue;
         }
         shapes.emplace(p.id, p.shape);
+        if (const auto axis = p.thicknessAxis())
+            thicknessAxes.emplace(p.id, *axis);
     }
-    auto edited = detail::editPlateShapes(shapes, request, stop);
+    auto edited = detail::editPlateShapes(shapes, request, stop, thicknessAxes);
     if (edited.replacements.empty())
         return {std::make_shared<const Model>(model.implementation_), std::move(request), std::move(edited.reports),
                 false};
@@ -359,7 +362,10 @@ PlateEditResult editModelPlates(const Model &model, PlateEdit request, std::stop
         for (const auto &shape : replacements)
         {
             Plate part = old;
-            part.shape = shape;
+            if (request.operation == "holes" && part.thicknessBaseline)
+                part.replaceOutline(shape, summary);
+            else
+                part.replaceShape(shape);
             if (replacements.size() > 1)
                 part.id = old.id + "-split-" + std::to_string(summary.nextSplitId++);
             const auto box = bounds(shape);
@@ -369,10 +375,11 @@ PlateEditResult editModelPlates(const Model &model, PlateEdit request, std::stop
             if (std::find(summary.contourExpandedParts.begin(), summary.contourExpandedParts.end(), part.id) ==
                 summary.contourExpandedParts.end())
                 summary.contourExpandedParts.push_back(part.id);
-            summary.thicknessOverrides[part.id] = request.direct ? detail::assemblyPlateThickness(shape)
-                                                  : request.operation == "repair"
-                                                      ? detail::inspectRepairPlateThickness(shape)
-                                                      : detail::inspectPlateThickness(shape);
+            if (!part.thicknessBaseline)
+                summary.thicknessOverrides[part.id] = request.direct ? detail::assemblyPlateThickness(shape)
+                                                      : request.operation == "repair"
+                                                          ? detail::inspectRepairPlateThickness(shape)
+                                                          : detail::inspectPlateThickness(shape);
             summary.editSources[part.id] = {old.id};
             if (request.operation == "cross" || request.operation == "cap")
             {

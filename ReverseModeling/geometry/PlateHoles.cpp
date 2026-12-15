@@ -69,11 +69,11 @@ double volume(const TopoDS_Shape &shape)
 }
 } // namespace
 
-std::vector<PlateHoleBase> plateHoleBases(const TopoDS_Shape &shape)
+std::vector<PlateHoleBase> plateHoleBases(const TopoDS_Shape &shape, std::optional<gp_Dir> axis)
 {
     if (shape.ShapeType() != TopAbs_SOLID)
         throw GeometryError("not_solid", "添加孔需要实体板件，独立曲面不能开孔。");
-    const auto profile = plateProfile(shape);
+    const auto profile = plateProfile(shape, axis);
     const auto normal = profile.plane.Axis().Direction();
     const auto backPlane = BRepAdaptor_Surface(profile.back).Plane();
     gp_Vec thickness(normal);
@@ -194,12 +194,13 @@ std::vector<TopoDS_Shape> plateHoleTools(const PlateHoleBase &base, const PlateH
     return tools;
 }
 
-TopoDS_Shape cutPlateHole(const TopoDS_Shape &source, const PlateHole &request, std::stop_token stop)
+TopoDS_Shape cutPlateHole(const TopoDS_Shape &source, const PlateHole &request, std::stop_token stop,
+                          std::optional<gp_Dir> axis)
 {
     check(stop);
     // 复制后再布尔运算，预览与失败均不会修改源实体、三角化或撤销快照。
     auto shape = BRepBuilderAPI_Copy(source, true, false).Shape();
-    const auto bases = plateHoleBases(shape);
+    const auto bases = plateHoleBases(shape, axis);
     const auto found =
         std::find_if(bases.begin(), bases.end(), [&](const auto &b) { return b.edge == request.bottomEdge; });
     if (found == bases.end())

@@ -3,6 +3,7 @@
 #include "core/PlateEditing.h"
 #include "geometry/Geometry.h"
 #include <TopoDS_Shape.hxx>
+#include <gp_Dir.hxx>
 #include <map>
 
 namespace reverse
@@ -27,7 +28,7 @@ struct PlateShapeEdit
     std::vector<std::string> reports;
 };
 PlateShapeEdit editPlateShapes(const std::map<std::string, TopoDS_Shape> &shapes, PlateEdit &request,
-                               std::stop_token stop);
+                               std::stop_token stop, const std::map<std::string, gp_Dir> &thicknessAxes = {});
 PlateShapeEdit optimizeCrossPlateShapes(const std::map<std::string, TopoDS_Shape> &shapes,
                                        const PlateEdit &request, std::stop_token stop);
 EndCapInspection inspectEndCapShapes(const std::map<std::string, TopoDS_Shape> &shapes,
