@@ -4,7 +4,7 @@ add_test(NAME CommandGeneratorUnitTests
 # 构建、部署及打包脚本使用临时目录和模拟命令，不操作正式 SDK 或运行目录。
 add_test(NAME EnvBuildUnitTests
     COMMAND "${RM_CODEGEN_PYTHON}" -B -m unittest discover
-        -s "${CMAKE_CURRENT_SOURCE_DIR}/python" -p test_envbuild.py)
+        -s "${CMAKE_CURRENT_SOURCE_DIR}/python" -p "test_*.py")
 set_tests_properties(EnvBuildUnitTests PROPERTIES
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" LABELS "build" TIMEOUT 60)
 set_tests_properties(CommandGeneratorUnitTests PROPERTIES LABELS "build" TIMEOUT 60)
@@ -82,3 +82,7 @@ set_target_properties(WorkbenchDockTests PROPERTIES FOLDER "qtc_runnable" AUTOMO
 add_test(NAME WorkbenchDockTests COMMAND WorkbenchDockTests)
 set_tests_properties(WorkbenchDockTests PROPERTIES
     ${_rm_qt_test_properties} TIMEOUT 60)
+# 单独构建面板测试时不要求先部署主程序或完整服务测试。
+set_property(TEST WorkbenchDockTests APPEND PROPERTY ENVIRONMENT_MODIFICATION
+    "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Widgets>"
+    "PATH=path_list_prepend:$<TARGET_FILE_DIR:ads::qtadvanceddocking-qt6>")

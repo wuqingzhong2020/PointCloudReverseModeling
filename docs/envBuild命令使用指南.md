@@ -1,6 +1,6 @@
 # envBuild 命令使用指南
 
-`envBuild.py` 可编译逆向建模和参数化建模的目标，并清理构建产物。运行、补部署和打包命令目前适用于逆向建模桌面程序 `ReverseModeler`。**在工程根目录执行即可，不需要进入 `pythonProject`。**
+`envBuild.py` 可编译和测试逆向建模与参数化建模的目标，并清理构建产物。运行、补部署和打包命令目前适用于逆向建模桌面程序 `ReverseModeler`。**在工程根目录执行即可，不需要进入 `pythonProject`。**
 
 第一次使用，按 [首次配置与运行](#3-第一次使用) 操作；日常查阅见 [命令速查](#2-命令速查与帮助) 和 [各命令示例](#5-各命令的用法和示例)；交付程序见 [产物与发布包](#6-产物在哪怎样交付)。
 
@@ -55,6 +55,7 @@ python envBuild.py release [--dry-run] [-h | --help]
 python envBuild.py clean [out | 3rd | out_3rd] [release | debug | release_debug] [--dry-run] [-h | --help]
 python envBuild.py clean {build | package | all} [--dry-run] [-h | --help]
 python envBuild.py compile [release | debug | release_debug] [--target {ReverseModeler | ReverseServiceTests | ParametricCommands | ParametricCommandTests}] [--jobs <数量>] [--rebuild] [--fresh] [--dry-run] [-h | --help]
+python envBuild.py test [related | all] [--mode {release | debug | release_debug}] [--base <Git引用> | --files <文件> ...] [--jobs <数量>] [--no-build] [--dry-run] [-h | --help]
 python envBuild.py prepareRun [release | debug | release_debug] [--dry-run] [-h | --help]
 python envBuild.py package [release | debug | release_debug] [--dry-run] [-h | --help]
 python envBuild.py packageAll [release | debug | release_debug] [--jobs <数量>] [--rebuild] [--fresh] [--dry-run] [-h | --help]
@@ -68,6 +69,7 @@ python envBuild.py packageAll [release | debug | release_debug] [--jobs <数量>
 | `release` | 运行已有 Release 主程序 | 否 |
 | `clean` | 按类别清理产物 | 否 |
 | `compile` | 配置并编译所选目标，按目标部署运行依赖 | 是，默认增量 |
+| `test` | 默认运行相关测试，`test all` 运行全部已启用的测试 | 默认增量构建所需测试目标，可用 `--no-build` 跳过 |
 | `prepareRun` | 为已有程序补齐完整运行环境 | 否 |
 | `package` | 将已有主程序及依赖打成 ZIP | 否 |
 | `packageAll` | 编译主程序、部署、打包 | 是，默认增量 |
@@ -139,7 +141,7 @@ python envBuild.py packageAll release
 - **CMake**：配置中的非空 `tools.cmake` → PATH → 已有缓存记录的 CMake 路径。
 - **CDB**：配置中的非空 `tools.cdb` → PATH 中的 `cdb.exe` → Windows Kits 常见的 x64 调试器目录。
 
-显式配置了一个不存在的工具路径时会报错，不会悄悄换成别的版本。CPack 默认从所选 CMake 的同目录查找，Qt 部署工具由 CMake 所选的 Qt 包定位。
+显式配置了一个不存在的工具路径时会报错，不会悄悄换成别的版本。CTest 和 CPack 默认从所选 CMake 的同目录查找，Qt 部署工具由 CMake 所选的 Qt 包定位。
 
 ### 4.2 一份通常够用的完整配置
 
@@ -235,7 +237,7 @@ python envBuild.py compile release_debug --fresh --rebuild --jobs 8
 
 ### 5.1 info：查看当前环境
 
-显示工程位置、预设、构建目录、请求的 SDK、缓存中的 SDK、CMake/CPack/CDB 位置，以及两个模式的程序与部署清单状态。它不修改文件，也不修复环境。
+显示工程位置、预设、构建目录、请求的 SDK、缓存中的 SDK、CMake/CTest/CPack/CDB 位置，以及两个模式的程序与部署清单状态。它不修改文件，也不修复环境。
 
 ```powershell
 python envBuild.py info
@@ -407,6 +409,23 @@ python envBuild.py clean package
 # 查看全部受管产物的清理操作
 python envBuild.py clean all --dry-run
 ```
+
+### 5.10 test 选择测试范围
+
+`python envBuild.py test` 等同于 `python envBuild.py test related`。默认比较当前工作区与 `HEAD`，先增量构建所需测试目标，再执行匹配的测试。用 `--dry-run` 预览选择结果和理由。
+
+```powershell
+# 预览相对本地 origin/main 的改动会触发哪些测试
+python envBuild.py test --base origin/main --dry-run
+
+# 仅按两个文件选择测试，使用 Debug 配置
+python envBuild.py test --mode debug --files ReverseModeling/geometry/PlateThickness.cpp tests/plate_hole_tests.cpp
+
+# 复用已编译的 Release 测试程序执行全量测试
+python envBuild.py test all --mode release --no-build --jobs 4
+```
+
+`--base` 和 `--files` 仅用于 `related`，两者互斥。`--files` 接受一个或多个相对工程根目录的文件路径。使用 `--no-build` 前应确认测试程序与源码一致。筛选依据和适用范围见[测试说明](../tests/README.md#选择测试范围)。
 
 ## 6. 产物在哪，怎样交付
 

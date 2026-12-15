@@ -33,7 +33,7 @@ PointCloudReverseModeling/
 ├── CMakeLists.txt          # 选择产品、加载共享库和测试
 ├── CMakePresets.json       # 全仓库共用的 CMake 预设
 ├── cmake/                  # 编译选项、依赖查找、命令生成、部署与打包
-├── envBuild.py             # 构建、启动、清理和打包入口
+├── envBuild.py             # 构建、测试、启动、清理和打包入口
 ├── envBuild.example.ini    # 本机配置模板
 ├── pythonProject/          # 构建工具，不随产品分发
 ├── commandManager/         # 独立 C++20 命令库、.rmdef 校验器和生成模板
@@ -117,6 +117,7 @@ python envBuild.py packageAll release
 |---|---|
 | `info` / `init` | 查看环境 / 创建缺失的本地配置 |
 | `compile [模式]` | 默认编译两个产品及测试，自动部署可执行程序的依赖，不运行测试 |
+| `test` / `test all` | 默认按 Git 改动运行相关测试，`test all` 运行全部已启用的测试 |
 | `release` / `debug` | 直接运行 Release / 用 CDB 调试 Debug；均不编译 |
 | `prepareRun [模式]` | 手动补部署 DLL、Qt 插件和 OCCT 资源，不编译 |
 | `package [模式]` | 将已有主程序及依赖通过 CMake 安装规则打成 ZIP，不编译 |
@@ -124,6 +125,8 @@ python envBuild.py packageAll release
 | `clean [类别] [模式]` | 默认仅清理编译产物；具体删除与保留范围见 `clean -h` |
 
 模式支持 `release`、`debug`、`release_debug`，初始默认 Release。全部命令支持 `-h/--help`；空命令显示总帮助，输错命令或参数显示相关帮助并返回 2。有副作用的命令支持 `--dry-run`。`compile` 可用 `--target` 选择 `ReverseModeler`、`ReverseServiceTests`、`ParametricCommands` 或 `ParametricCommandTests`，也支持 `--jobs`、`--rebuild`、`--fresh`。更换 SDK 后需显式 `--fresh` 重建缓存。
+
+局部修改后运行 `python envBuild.py test`。想先看选中了哪些测试及原因，可加 `--dry-run`。跨模块改动或发版前建议运行 `python envBuild.py test all`。指定文件或 Git 对照版本的示例见[选择测试范围](tests/README.md#选择测试范围)。
 
 中间文件位于 `build/vc143-cpp20/`，当前 Release 可执行文件位于 `output/vc143-cpp20/release/`。默认全仓输出规则为 `output/<编译器>-cpp<标准>/<构建模式>/`，由 [common.cmake](cmake/common.cmake) 设置。
 

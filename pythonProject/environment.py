@@ -110,8 +110,9 @@ class Environment:
         if configured:
             path = Path(configured)
             path = path if path.is_absolute() else self.root / path
-        elif name == "cpack":
-            path = self.tool("cmake").with_name("cpack.exe")
+        elif name in ("cpack", "ctest"):
+            cmake = self.tool("cmake")
+            path = cmake.with_name(name + cmake.suffix)
         else:
             found = shutil.which(name + ".exe") if name == "cdb" else shutil.which(name)
             if not found and name == "cmake":
@@ -183,7 +184,7 @@ def show_info(root: Path) -> int:
     print("SDK 前缀：" + (";".join(env.prefixes) or "未配置"))
     cache = read_cache(env.build_dir / "CMakeCache.txt")
     print("缓存 SDK：" + cache.get("CMAKE_PREFIX_PATH", "尚未配置"))
-    for name in ("cmake", "cpack", "cdb"):
+    for name in ("cmake", "ctest", "cpack", "cdb"):
         try:
             print(f"{name}：{env.tool(name)}")
         except BuildError as error:

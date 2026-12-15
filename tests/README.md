@@ -10,7 +10,27 @@
 
 单独运行参数化测试可用 `ctest --preset windows-release -R "^ParametricCommandTests$"`。命令运行时默认从可执行文件所在目录加载部署的 `python/`。独立配置见[参数化建模](../ParametricModeling/README.md#独立构建)。
 
-停靠窗口专项为独立的 `WorkbenchDockTests` 目标，加载实际工作台 QSS，使用 Qt/ADS 验证右侧及底部初始布局、底部标签切换、自动隐藏/固定两种状态、统一图钉提示、点击标签固定展开、外部点击不收起、左右及底部各自只有一个可见窗口、编辑状态保留及布局恢复。还检查常驻 Qt 标签的数量、顺序、位置和高亮在展开/收起/恢复后保持一致，菜单与标签选择同步，以及同侧内容反复切换、侧边与底部同时固定时三维视图和命令面板让位、拖动尺寸与小窗口缩放、手动收起及恢复布局。构建后运行 `ctest --test-dir build/vc143-cpp20 -C Release -R ^WorkbenchDockTests$ --output-on-failure`；CTest 自动设置 offscreen 平台及 SDK 插件目录，不改动正式程序的布局配置。直接运行 EXE 时需自行设置 `QT_QPA_PLATFORM=offscreen` 和 `QT_QPA_PLATFORM_PLUGIN_PATH`。运行库沿用同目录已部署的主程序/测试依赖，或使用 SDK 的 DLL 搜索路径。
+停靠窗口专项为独立的 `WorkbenchDockTests` 目标，加载实际工作台 QSS，使用 Qt/ADS 验证右侧及底部初始布局、底部标签切换、自动隐藏/固定两种状态、统一图钉提示、点击标签固定展开、外部点击不收起、左右及底部各自只有一个可见窗口、编辑状态保留及布局恢复。还检查常驻 Qt 标签的数量、顺序、位置和高亮在展开/收起/恢复后保持一致，菜单与标签选择同步，以及同侧内容反复切换、侧边与底部同时固定时三维视图和命令面板让位、拖动尺寸与小窗口缩放、手动收起及恢复布局。构建后运行 `ctest --test-dir build/vc143-cpp20 -C Release -R ^WorkbenchDockTests$ --output-on-failure`；CTest 自动设置 offscreen 平台及 SDK 插件目录，不改动正式程序的布局配置。直接运行 EXE 时需自行设置 `QT_QPA_PLATFORM=offscreen` 和 `QT_QPA_PLATFORM_PLUGIN_PATH`。单独构建该目标时，CTest 会把 Qt 和 ADS 的 DLL 目录加入测试进程的 `PATH`。
+
+## 选择测试范围
+
+从工程根目录运行，按本次改动选择一条命令。
+
+| 场景 | 命令 |
+|---|---|
+| 预览相关测试及选择理由 | `python envBuild.py test --dry-run` |
+| 验证本地改动 | `python envBuild.py test` |
+| 只按指定文件选测试，忽略其余工作区改动 | `python envBuild.py test related --files ReverseModeling/geometry/PlateThickness.cpp` |
+| 连同最近一次提交一起验证 | `python envBuild.py test --base HEAD~1` |
+| 跨模块修改或发布前，运行全量测试 | `python envBuild.py test all` |
+
+默认的 `related` 模式把当前工作区与 `HEAD` 比较，包含已暂存、未暂存和未跟踪的文件，重命名同时考虑新旧路径。选择器按文件路径和部分公共入口的改动关键词匹配 Google Test 套件或独立 CTest 测试项，无法穷举所有间接依赖。遇到未匹配的源文件时会提示选择范围，可用 `--files` 指定相关文件，或显式运行 `test all`。
+
+新增逆向建模模块或调整套件名时，同步检查[文件与测试套件的映射](../pythonProject/test_rules.py)，用 `test --files <文件> --dry-run` 核对选择结果。
+
+没有改动或只改了说明文档时会提示并退出，不启动构建和测试。全量模式保留 CTest 的禁用设置，依赖本地样本的用例仍需配置相应环境变量。
+
+默认先增量构建所需的测试目标。若确认测试程序已包含此次改动，可用 `--no-build` 跳过构建。更多参数见 [envBuild 命令使用指南](../docs/envBuild命令使用指南.md#510-test-选择测试范围)。
 
 ## Qt Creator
 
@@ -91,7 +111,7 @@ STEP/CWRM 板厚测试：`ReverseServiceTests.exe --gtest_filter=PlateThickness*
 - `AllOperations/CloudCancellation.*`：PCD/STEP 导入、框选、点云编辑和偏差计算运行中取消；断言模型、网格、选区、版本及历史不变，并实际重做验证原分支可用。另覆盖四种按索引选择模式的预先取消。
 - `PointModelingUi.*`：补普通矩形向导的尺寸修改/应用/撤销重做、圆形直径推算及换参考方向、未完成预览退出后重新进入、无效选点纠正。新增异步流程按状态等待，有超时上限，不以固定睡眠时长判定完成。
 - `PointModeling.*`：补默认切除保留底板、全部切除、倾斜参考面两侧向面拉伸、非有限参数和无效参考系、几何完成后的取消隔离。
-- `EnvBuildUnitTests`：既有 26 项脚本单元测试纳入 CTest，使用临时目录和模拟命令，不清理正式产物或调用真实打包/部署。
+- `EnvBuildUnitTests` 通过 CTest 发现 `tests/python/test_*.py`，覆盖构建脚本、Git 变更收集和测试范围选择。
 
 ```powershell
 # 全部自动化回归；共享运行环境按串行执行。

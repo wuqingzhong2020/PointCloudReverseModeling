@@ -28,12 +28,11 @@ def check_cache(env: Environment, fresh: bool) -> None:
         raise BuildError("缓存 SDK 与本地配置不符，请显式使用 --fresh")
 
 
-def compile_project(env: Environment, options: Namespace) -> None:
-    """编译指定配置，按可执行目标核对运行部署。"""
-    dry = options.dry_run
-    check_cache(env, options.fresh)
+def configure_project(env: Environment, fresh: bool, dry: bool) -> None:
+    """配置构建目录，编译和测试共用同一套预设及 SDK 参数。"""
+    check_cache(env, fresh)
     command: list[str | Path] = [env.tool("cmake"), "--preset", env.preset_name]
-    if options.fresh:
+    if fresh:
         command.append("--fresh")
     if env.prefixes:
         command.append("-DCMAKE_PREFIX_PATH=" + ";".join(env.prefixes))
@@ -46,22 +45,34 @@ def compile_project(env: Environment, options: Namespace) -> None:
         if value:
             command.append(f"-D{variable}=" + ";".join(value.splitlines()))
     env.run(command, dry)
+
+
+def build_targets(env: Environment, mode: str, targets: list[str], jobs: int,
+                  dry: bool, rebuild: bool = False) -> None:
+    """构建指定配置和目标，空列表表示 CMake 默认目标。"""
+    cmake = env.tool("cmake")
+    build: list[str | Path] = [cmake, "--build", env.build_dir, "--config", mode.title()]
+    if targets:
+        build.extend(["--target", *targets])
+    if jobs:
+        build.extend(["--parallel", str(jobs)])
+    if rebuild:
+        build.append("--clean-first")
+    env.run(build, dry)
+    # 只清理运行库后可执行文件无需重新链接，仍要检查所选目标的部署。
+    for target in targets:
+        if target in ("ReverseModeler", "ReverseServiceTests", "ParametricCommandTests"):
+            script = env.build_dir / "envbuild" / mode.title() / f"deploy-{target}.cmake"
+            env.run([cmake, "-P", script], dry)
+
+
+def compile_project(env: Environment, options: Namespace) -> None:
+    """编译指定配置，按可执行目标核对运行部署。"""
+    configure_project(env, options.fresh, options.dry_run)
     jobs = options.jobs or env.config.getint("build", "parallel_jobs", fallback=0)
     target = getattr(options, "target", None)
     for mode in env.modes(options.mode):
-        build: list[str | Path] = [env.tool("cmake"), "--build", env.build_dir,
-                                  "--config", mode.title()]
-        if target:
-            build.extend(["--target", target])
-        if jobs:
-            build.extend(["--parallel", str(jobs)])
-        if options.rebuild:
-            build.append("--clean-first")
-        env.run(build, dry)
-        # 默认构建由 CMake 的 runtime_ready 核对，单独构建时只检查所选程序。
-        if target in ("ReverseModeler", "ReverseServiceTests", "ParametricCommandTests"):
-            script = env.build_dir / "envbuild" / mode.title() / f"deploy-{target}.cmake"
-            env.run([env.tool("cmake"), "-P", script], dry)
+        build_targets(env, mode, [target] if target else [], jobs, options.dry_run, options.rebuild)
 
 
 def remove_tree(path: Path, boundary: Path, dry_run: bool) -> None:

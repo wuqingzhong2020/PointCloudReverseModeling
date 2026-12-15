@@ -40,6 +40,12 @@ class HelpParser(argparse.ArgumentParser):
                          else action.metavar or action.dest.upper())
                 token += " " + value
             suffix.append(f"[{token}]")
+        if any(a.dest == "scope" for a in positionals):
+            common = [token for token in suffix if not token.startswith(("[--base ", "[--files "))]
+            return [
+                [self.prog, "[related]", "[--base <Git引用> | --files <文件> ...]", *common],
+                [self.prog, "all", *common],
+            ]
         if any(a.dest == "kind" for a in positionals):
             modes = next(a.choices for a in positionals if a.dest == "mode")
             return [
@@ -87,7 +93,7 @@ class HelpParser(argparse.ArgumentParser):
             lines += ["", "参数说明："]
             for action in self._actions:
                 name = (", ".join(action.option_strings) if action.option_strings
-                        else {"mode": "模式", "kind": "清理类别"}.get(action.dest, action.dest))
+                        else {"mode": "模式", "kind": "清理类别", "scope": "测试范围"}.get(action.dest, action.dest))
                 if action.option_strings and action.nargs != 0:
                     name += " " + (action.metavar or action.dest.upper())
                 lines += [f"  {name}", f"      {action.help}"]

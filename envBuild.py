@@ -1,4 +1,4 @@
-"""工程构建入口：中文帮助、严格参数校验及九个命令的分发。"""
+"""工程构建入口：中文帮助、严格参数校验及命令分发。"""
 
 import argparse
 import difflib
@@ -17,6 +17,7 @@ DESCRIPTIONS = {
     "release": "直接运行 Release 主程序，不编译",
     "clean": "清理指定产物；默认保留运行依赖和发布包",
     "compile": "配置并编译所选目标，含 ReverseModeler 时核对其运行部署，不运行测试",
+    "test": "默认按改动运行相关测试，选择 all 运行全量测试",
     "prepareRun": "手动补齐已有程序的 DLL、Qt 插件和资源，不编译",
     "package": "用 CPack 安装已有产物及依赖并生成 ZIP，不编译",
     "packageAll": "增量编译主程序、自动部署并用 CPack 打包",
@@ -36,6 +37,9 @@ EXAMPLES = {
                 "compile release --target ParametricCommands",
                 "compile release --target ParametricCommandTests", "compile release_debug",
                 "compile release --rebuild", "compile release --fresh --dry-run"),
+    "test": ("test", "test related --dry-run", "test related --base HEAD~1",
+             "test --files ReverseModeling/geometry/PlateThickness.cpp",
+             "test all --mode release --jobs 4", "test all --no-build"),
     "prepareRun": ("prepareRun release", "prepareRun debug --dry-run", "prepareRun release_debug"),
     "package": ("package release", "package debug", "package release_debug --dry-run"),
     "packageAll": ("packageAll release --jobs 8", "packageAll release_debug",
@@ -62,6 +66,7 @@ def make_parser() -> HelpParser:
         epilog="常用示例：\n"
                "  python envBuild.py init\n"
                "  python envBuild.py compile debug --target ReverseModeler --jobs 8\n"
+               "  python envBuild.py test related --dry-run\n"
                "  python envBuild.py clean out release --dry-run\n"
                "  python envBuild.py packageAll release\n"
                "命令详情：python envBuild.py <命令> -h",
@@ -74,6 +79,17 @@ def make_parser() -> HelpParser:
         if name in ("compile", "prepareRun", "package", "packageAll"):
             child.add_argument("mode", nargs="?", choices=MODES,
                                help="构建模式；省略时读取本地配置，初始 release")
+        if name == "test":
+            child.add_argument("scope", choices=("related", "all"), nargs="?", default="related",
+                               help="related 按文件改动选测试（默认），all 运行所有已启用的测试")
+            child.add_argument("--mode", choices=MODES, help="测试配置，省略时使用本地默认配置")
+            change_source = child.add_mutually_exclusive_group()
+            change_source.add_argument("--base", metavar="<Git引用>",
+                                       help="与指定提交比较，默认 HEAD。仅用于 related")
+            change_source.add_argument("--files", nargs="+", metavar="<文件>",
+                                       help="仅按指定源文件选择，可传多个。与 --base 互斥，仅用于 related")
+            child.add_argument("--jobs", type=positive_int, metavar="<数量>", help="构建和测试的并行数")
+            child.add_argument("--no-build", action="store_true", help="直接测试已有产物，不编译")
         if name == "compile":
             child.add_argument("--target", choices=COMPILE_TARGETS,
                                metavar="<目标>",
@@ -133,6 +149,9 @@ def main(argv: list[str] | None = None, root: Path | None = None) -> int:
         child.error(f"未知参数：{' '.join(unknown)}{hint}")
     if options.command == "clean" and options.kind in SHARED_CLEAN_KINDS and options.mode:
         children.choices["clean"].error("该清理类别作用于共享目录，不接受单配置参数")
+    if options.command == "test" and options.scope == "all" and (
+            options.base is not None or options.files):
+        children.choices["test"].error("全量测试不接受 --base 或 --files")
     project_root = (root or Path(__file__).resolve().parent).resolve()
     try:
         if options.command == "init":
@@ -150,6 +169,9 @@ def main(argv: list[str] | None = None, root: Path | None = None) -> int:
             from pythonProject.deploy import prepare
             for mode in env.modes(options.mode):
                 prepare(env, mode, options.dry_run)
+        elif options.command == "test":
+            from pythonProject.test_runner import run_tests
+            run_tests(env, options)
         elif options.command == "compile":
             from pythonProject.build import compile_project
             compile_project(env, options)
