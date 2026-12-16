@@ -33,12 +33,8 @@ else()
 endif()
 # 完整工程和独立命令库共用仓库级构建工具及输出目录。
 get_filename_component(RM_REPOSITORY_ROOT "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
-if(DEFINED BUILD_REVERSE_MODELING AND NOT BUILD_REVERSE_MODELING)
-    # 独立参数化构建与全仓预设可能选用不同 SDK，运行文件和静态库均隔离。
-    set(RM_OUTPUT_ROOT "${CMAKE_BINARY_DIR}/output")
-else()
-    set(RM_OUTPUT_ROOT "${RM_REPOSITORY_ROOT}/output")
-endif()
+# 按工具链与配置共享输出，产品开关只决定构建哪些目标。
+set(RM_OUTPUT_ROOT "${RM_REPOSITORY_ROOT}/output")
 set(RM_OUTPUT_DIRECTORY "${RM_OUTPUT_ROOT}/${RM_COMPILER_TAG}-cpp${CMAKE_CXX_STANDARD}/$<LOWER_CASE:$<CONFIG>>")
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${RM_OUTPUT_DIRECTORY}")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${RM_OUTPUT_DIRECTORY}")
@@ -51,12 +47,22 @@ if(MSVC)
     add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
 
-# 目标声明自己的部署需求。根目录汇总后按配置生成脚本。
+# 统一登记开发部署和发布清单。辅助程序随宿主一起部署，不增加独立的运行入口。
 function(rm_deploy_runtime target)
+    cmake_parse_arguments(PARSE_ARGV 1 DEPLOY "QT;OCCT" "" "HELPERS")
+    if(DEPLOY_UNPARSED_ARGUMENTS OR DEPLOY_KEYWORDS_MISSING_VALUES)
+        message(FATAL_ERROR "Invalid deployment options for ${target}")
+    endif()
+    if(DEPLOY_HELPERS)
+        add_dependencies(${target} ${DEPLOY_HELPERS})
+    endif()
+    set_target_properties(${target} PROPERTIES
+        RM_QT "${DEPLOY_QT}" RM_OCCT "${DEPLOY_OCCT}" RM_HELPERS "${DEPLOY_HELPERS}")
+    set_property(GLOBAL APPEND PROPERTY RM_RUNTIME_TARGETS "${target}")
+    set_property(GLOBAL APPEND PROPERTY RM_SUITE_TARGETS "${target}" ${DEPLOY_HELPERS})
     if(NOT WIN32)
         return()
     endif()
-    set_property(GLOBAL APPEND PROPERTY RM_RUNTIME_TARGETS "${target}")
     add_custom_command(TARGET ${target} POST_BUILD
         COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_BINARY_DIR}/envbuild/$<CONFIG>/deploy-${target}.cmake"
         COMMENT "Deploying ${target} runtime" VERBATIM)

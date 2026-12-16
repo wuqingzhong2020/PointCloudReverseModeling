@@ -56,10 +56,9 @@ target_link_libraries(ReverseModeler PRIVATE
 set_target_properties(ReverseModeler PROPERTIES AUTOMOC ON AUTORCC ON)
 set_target_properties(ReverseModeler PROPERTIES FOLDER "qtc_runnable")
 
-install(TARGETS ReverseModeler RUNTIME DESTINATION bin)
 if(WIN32)
     target_link_libraries(ReverseModeler PRIVATE shell32)
 endif()
-rm_deploy_runtime(ReverseModeler)
+rm_deploy_runtime(ReverseModeler QT OCCT)
 
 message(STATUS "Application: ReverseModeler (Qt desktop); C++20; dependencies provided by find_package")

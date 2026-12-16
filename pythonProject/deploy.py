@@ -13,13 +13,13 @@ def digest(path: Path) -> str:
 
 
 def prepare(env: Environment, mode: str, dry_run: bool = False) -> None:
-    """补部署已有主程序，不配置或编译 CMake。"""
+    """按当前配置为已编译的程序和测试补部署共享依赖。"""
     if dry_run and not env.info_path(mode).is_file():
         print(f"预览：{mode} 构建后解析 CMake 部署脚本及 DLL 清单，不执行构建。")
         return
     data = env.build_info(mode)
-    if not Path(data["executable"]).is_file():
-        raise BuildError(f"主程序不存在，请先 compile {mode}")
+    if not any(Path(entry).is_file() for entry in data["executables"]):
+        raise BuildError(f"尚未生成任何程序或测试，请先 compile {mode}")
     env.run([env.tool("cmake"), "-DRM_FORCE=TRUE", "-P", data["deploy_script"]], dry_run)
 
 
@@ -39,7 +39,7 @@ def verify_runtime(executable: Path) -> None:
 
 def clean_runtime(env: Environment, mode: str, dry_run: bool = False) -> None:
     """仅删除清单登记且内容未改变的部署文件，保留未知/修改文件。"""
-    directory = Path(env.build_info(mode)["executable"]).parent
+    directory = Path(env.build_info(mode)["executables"][0]).parent
     manifests = list(directory.glob(".runtime-*.json"))
     if not manifests:
         print(f"无部署清单，保留未知文件：{directory}")

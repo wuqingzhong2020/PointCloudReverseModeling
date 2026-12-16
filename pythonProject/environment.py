@@ -150,13 +150,31 @@ class Environment:
         return self.build_dir / "envbuild" / mode.title() / "build-info.json"
 
     def build_info(self, mode: str) -> dict:
+        """读取当前配置的发布清单，确认所有程序和测试共享受控的输出目录。"""
         path = self.info_path(mode)
         if not path.is_file():
             raise BuildError(f"缺少构建信息，请先 compile {mode}：{path}")
         result = json.loads(path.read_text(encoding="utf-8"))
-        if Path(result["source"]).resolve() != self.source_dir or result["configuration"] != mode.title():
+        if not isinstance(result, dict) or result.get("schema") != 2:
+            raise BuildError(f"构建信息版本不匹配，请先 compile {mode} 更新套件清单：{path}")
+        if (not isinstance(result.get("source"), str)
+                or Path(result["source"]).resolve() != self.source_dir
+                or result.get("configuration") != mode.title()):
             raise BuildError(f"构建信息不属于当前工程或配置：{path}")
-        checked_path(Path(result["executable"]), self.root / "output")
+        entries = result.get("executables")
+        if (not isinstance(entries, list) or not entries
+                or not all(isinstance(item, str) and Path(item).is_absolute() for item in entries)
+                or result.get("executable") not in ["", *entries]
+                or not isinstance(result.get("deploy_script"), str)):
+            raise BuildError(f"构建信息缺少有效的程序清单：{path}")
+        tag = result.get("tag", "")
+        if not isinstance(tag, str) or not tag or Path(tag).name != tag or tag == "..":
+            raise BuildError(f"构建信息中的工具链标识无效：{path}")
+        directory = self.root / "output" / tag / mode
+        for entry in entries:
+            exe = checked_path(Path(entry), self.root / "output")
+            if exe.parent != directory or exe.suffix.lower() != ".exe":
+                raise BuildError(f"程序必须位于共享输出目录 {directory}：{entry}")
         checked_path(Path(result["deploy_script"]), self.build_dir)
         return result
 
@@ -201,10 +219,14 @@ def show_info(root: Path) -> int:
     for mode in ("release", "debug"):
         try:
             data = env.build_info(mode)
-            exe = Path(data["executable"])
-            print(f"{mode}：{exe}（{'存在' if exe.is_file() else '尚未编译'}）")
-            manifest = exe.parent / ".runtime-ReverseModeler.json"
-            print(f"  部署清单：{'已生成（启动前校验内容）' if manifest.is_file() else '尚未生成'}")
-        except BuildError:
-            print(f"{mode}：尚无 envBuild 构建信息")
+            executables = [Path(entry) for entry in data["executables"]]
+            directory = executables[0].parent
+            print(f"{mode} 共享输出目录：{directory}")
+            for exe in executables:
+                print(f"  {exe.name}（{'存在' if exe.is_file() else '尚未编译'}）")
+            ready = [exe.stem for exe in executables
+                     if (directory / f".runtime-{exe.stem}.json").is_file()]
+            print(f"  部署清单：{'已生成 ' + '、'.join(ready) if ready else '尚未生成'}")
+        except BuildError as error:
+            print(f"{mode}：{error}")
     return 0

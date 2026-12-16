@@ -41,9 +41,13 @@ cmake --build build/parametric-only --config Release --target ParametricModeling
 ctest --test-dir build/parametric-only -C Release --output-on-failure
 ```
 
-该配置跳过逆向建模、Qt、PCL 和 OCCT。测试程序链接后会部署 Python 运行库。产物位于 `build/parametric-only/output/vc143-cpp20/release/`，与全仓预设隔离。CTest 将此程序注册为单个 `ParametricModelingTests` 测试项。若已配置全仓 SDK，可在默认构建目录按产品标签单独运行。
+该配置跳过逆向建模、Qt、PCL 和 OCCT。`build/parametric-only/` 存放独立构建的缓存、中间文件和测试信息。`ParametricModelingTests.exe` 及其 Python 运行库仍使用仓库根目录下的 `output/vc143-cpp20/release/`。与全仓构建共用输出时，公共依赖应来自同一套 SDK。
+
+CTest 将此程序注册为单个 `ParametricModelingTests` 测试项。若已配置全仓 SDK，可直接在默认构建目录按产品标签单独运行。
 
 ```powershell
 python envBuild.py compile release --target ParametricModelingTests
 ctest --test-dir build/vc143-cpp20 -C Release --output-on-failure -L '^ParametricModelingTests$'
 ```
+
+在默认配置下运行 `python envBuild.py packageAll release`，两款产品的测试会与逆向建模桌面程序一同进入[统一发布包](../../docs/envBuild命令使用指南.md#6-产物在哪怎样交付)。后续新增参数化桌面程序时，在其 `CMakeLists.txt` 中用 `rm_deploy_runtime(目标名)` 登记到同一套部署和安装规则。

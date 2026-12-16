@@ -1,6 +1,6 @@
 # 建模软件测试
 
-[测试入口](CMakeLists.txt) 为每个已启用的产品创建一个 C++ 测试程序。两个程序各自部署运行依赖，默认使用可执行文件旁的 `python/`。只构建参数化建模时，参见[独立构建](../ParametricModeling/README.md#独立构建)。
+[测试入口](CMakeLists.txt) 为每个已启用的产品创建一个 C++ 测试程序。同一模式下，两个测试程序与桌面程序输出到同一目录，共用 DLL 和可执行文件旁的 `python/`。只构建参数化建模时，参见[独立构建](../ParametricModeling/README.md#独立构建)。
 
 | 测试程序 | CTest 注册方式 | 覆盖内容 |
 |---|---|---|
@@ -52,7 +52,7 @@ ctest --test-dir build/vc143-cpp20 -C Release -R '^(DockWorkspaceTest|Reconstruc
 
 1. 打开仓库中的 `ModelingSuiteSrc/CMakeLists.txt`。
 2. 选择 `Windows / Qt desktop + Google Test / MSVC v143 / C++20` 预设；在 CMake 配置中填写本机 SDK 的 `CMAKE_PREFIX_PATH`。
-3. 选择与 SDK 匹配的 Debug 或 Release 配置。若运行库尚未部署，可在运行环境的 `PATH` 中加入对应依赖目录。
+3. 选择与 SDK 匹配的 Debug 或 Release 配置。若已生成的程序缺少运行依赖，可构建 `prepare_runtime` 补齐。
 4. 在运行配置中选择桌面程序 `ReverseModeler`、逆向建模测试 `ReverseModelingTests` 或参数化建模测试 `ParametricModelingTests`。也可通过测试面板选择 Google Test 用例。
 
 主程序和测试程序共用 [ModelingSuiteSrc/CMakePresets.json](../CMakePresets.json) 中的预设和依赖搜索路径。
@@ -69,9 +69,11 @@ ctest --preset windows-release
 Pop-Location
 ```
 
-运行 CTest 前需完成测试运行库部署，或准备好依赖 DLL 的 `PATH`。SDK 提供 offscreen 插件时，CTest 为逆向建模测试统一设置离屏平台与 SDK 插件路径，不要求桌面焦点。也可直接运行 `./output/vc143-cpp20/release/ReverseModelingTests.exe`，使用 `--gtest_filter=测试套件.用例名` 选择测试，或使用 `--gtest_list_tests` 查看当前用例。显示数据测试仅检查中立数据的部件归属、板厚、配色稳定性和坐标转换，不依赖 Qt 或 OCCT 视图。
+运行 CTest 前需完成测试运行库部署。SDK 提供 offscreen 插件时，CTest 为逆向建模测试设置离屏平台，使用与发布包相同的本地插件，不要求桌面焦点。也可直接运行 `./output/vc143-cpp20/release/ReverseModelingTests.exe`，使用 `--gtest_filter=测试套件.用例名` 选择测试，或使用 `--gtest_list_tests` 查看当前用例。显示数据测试仅检查中立数据的部件归属、板厚、配色稳定性和坐标转换，不依赖 Qt 或 OCCT 视图。
 
 默认构建目录为 `build/vc143-cpp20/`，两个测试程序的中间文件分别位于其 `tests/ReverseModelingTests/` 和 `tests/ParametricModelingTests/` 下，可执行程序输出到 `output/<编译器>-cpp<标准>/<构建模式>/`。
+
+解压[默认发布包](../../docs/envBuild命令使用指南.md#6-产物在哪怎样交付)后，在 `ModelingSuite/bin/` 里可以直接执行 `./ReverseModelingTests.exe --gtest_list_tests` 或 `./ParametricModelingTests.exe --gtest_list_tests` 查看用例。`ApplicationLogProbe.exe` 由逆向建模日志测试启动，需与测试程序放在一起。
 
 全部第三方依赖（包括 Google Test）统一由 [ModelingSuiteSrc/cmake/Dependencies.cmake](../cmake/Dependencies.cmake) 查找。若找不到 `GTestConfig.cmake`，检查 `CMAKE_PREFIX_PATH` 是否包含 Google Test 的安装前缀，或将 `GTest_DIR` 设置为实际包含该文件的目录。
 
@@ -101,7 +103,7 @@ STEP/CWRM 板厚测试：`./output/vc143-cpp20/release/ReverseModelingTests.exe 
 
 其他模型专项：`./output/vc143-cpp20/release/ReverseModelingTests.exe --gtest_filter=OtherModelRecognition.*`。仅用俯视可见点验证底板＋筋板、圆角围板＋外部筋板、可见长圆孔、不同高度、断带不跨接、围板内外障碍物、旋转/倾斜与大坐标、命令撤销重做、底板视图及 STEP 回读；不将合成验证当作实物验收。
 
-板厚交互回归：`./output/vc143-cpp20/release/ReverseModelingTests.exe --gtest_filter=ThicknessLabel*:OtherModelRecognition.*`，包含圆角围板约 12 mm 测厚、保持中间轮廓和高度的改厚、底板默认 1 mm、未知观测面赋厚和保持焊接接触面。`ThicknessLabelEditor.*` 使用实际 Qt 输入事件验证回车提交、未知值默认 1 mm 确认、外部点击/失焦/Esc 取消；无桌面运行可设置 `QT_QPA_PLATFORM=offscreen`，并将 `QT_QPA_PLATFORM_PLUGIN_PATH` 指向 SDK 的 `Qt6/plugins/platforms`。
+板厚交互回归：`./output/vc143-cpp20/release/ReverseModelingTests.exe --gtest_filter=ThicknessLabel*:OtherModelRecognition.*`，包含圆角围板约 12 mm 测厚、保持中间轮廓和高度的改厚、底板默认 1 mm、未知观测面赋厚和保持焊接接触面。`ThicknessLabelEditor.*` 使用实际 Qt 输入事件验证回车提交、未知值默认 1 mm 确认、外部点击/失焦/Esc 取消；无桌面运行可设置 `QT_QPA_PLATFORM=offscreen`。
 
 ## 编辑事务与文件诊断回归
 
@@ -149,6 +151,6 @@ ctest --test-dir build/vc143-cpp20 -C Release -L build --output-on-failure
 
 ### Qt 平台插件错误排查
 
-若提示 `Available platform plugins are: windows`，同时测试指定 `offscreen`，应先检查测试的实际环境变量和 SDK 的 `qoffscreen.dll`，无需重装产品。`gtest_discover_tests` 生成脚本时会再次展开列表，不能把两个环境变量直接合并成带分号的 `ENVIRONMENT` 值。当前分别使用 `ENVIRONMENT` 指定平台、`ENVIRONMENT_MODIFICATION` 指定插件目录，停靠窗口与服务测试使用同一配置。
+若提示 `Available platform plugins are: windows`，同时测试指定 `offscreen`，请检查测试程序旁的 `platforms/qoffscreen.dll`（Debug 为 `qoffscreend.dll`）。若 SDK 提供该插件，可通过 `python envBuild.py prepareRun release` 补齐开发目录中的插件。确认没有用 `QT_QPA_PLATFORM_PLUGIN_PATH` 指向其他版本的 Qt。
 
-可运行 `ctest --test-dir build/vc143-cpp20 -C Release -N --show-only=json-v1` 检查最终生成的属性，再用 `-R "ThicknessLabelEditor|PointModelingUi|DockWorkspaceTest|ReconstructionPanelTest"` 单独验证控件测试。直接运行测试 EXE 时仍需在当前终端设置这两个环境变量。
+在仓库中可使用 `ctest --test-dir build/vc143-cpp20 -C Release -R "ThicknessLabelEditor|PointModelingUi|DockWorkspaceTest|ReconstructionPanelTest"` 验证控件测试。在发布包的 `ModelingSuite/bin/` 中，可设置 `$env:QT_QPA_PLATFORM = "offscreen"` 后运行 `./ReverseModelingTests.exe --gtest_filter=ReconstructionPanelTest.*`。

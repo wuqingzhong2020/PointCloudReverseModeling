@@ -16,11 +16,11 @@ DESCRIPTIONS = {
     "debug": "用 CDB 调试 Debug 主程序，不编译",
     "release": "直接运行 Release 主程序，不编译",
     "clean": "清理指定产物；默认保留运行依赖和发布包",
-    "compile": "配置并编译所选目标，含 ReverseModeler 时核对其运行部署，不运行测试",
+    "compile": "编译所选目标并将程序和测试部署到同一配置目录，不运行测试",
     "test": "默认按改动运行相关测试，选择 all 运行全量测试",
-    "prepareRun": "手动补齐已有程序的 DLL、Qt 插件和资源，不编译",
-    "package": "用 CPack 安装已有产物及依赖并生成 ZIP，不编译",
-    "packageAll": "增量编译主程序、自动部署并用 CPack 打包",
+    "prepareRun": "补齐已生成程序和测试共用的 DLL、插件和资源，不编译",
+    "package": "将当前配置的全部程序、单元测试和共享依赖打成一个 ZIP，不编译",
+    "packageAll": "增量编译并部署全部已启用的程序和测试，再按配置统一打包",
 }
 
 
@@ -62,7 +62,7 @@ def make_parser() -> HelpParser:
     """建立不依赖本地配置或 SDK 的完整帮助。"""
     parser = HelpParser(
         prog="python envBuild.py",
-        description="逆向建模与参数化建模构建工具，支持运行和打包 ReverseModeler",
+        description="逆向建模与参数化建模构建工具，支持按产品测试、统一部署和打包",
         epilog="常用示例：\n"
                "  python envBuild.py init\n"
                "  python envBuild.py compile debug --target ReverseModeler --jobs 8\n"
@@ -108,7 +108,8 @@ def make_parser() -> HelpParser:
             child.add_argument("mode", nargs="?", choices=MODES, help="仅前三种类别可指定模式")
         child.epilog = "示例：\n" + "\n".join("  python envBuild.py " + s for s in EXAMPLES[name])
         if name in ("package", "packageAll"):
-            child.epilog += "\n输出：output/packages/*.zip 及 SHA256；ZIP 内从 bin/ReverseModeler.exe 运行。"
+            child.epilog += ("\n每个构建模式在 output/packages/ 下生成一个 ModelingSuite ZIP 和 SHA256 校验文件。"
+                             "\n解压后，程序和测试共用 ModelingSuite/bin/ 及其中的运行依赖。")
         elif name in ("debug", "release"):
             child.epilog += f"\n前置：先 compile {name}；运行文件缺失时执行 prepareRun {name}。"
         elif name == "clean":

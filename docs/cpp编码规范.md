@@ -369,7 +369,7 @@
 
 - **PLAT-04 编译器选项分支集中维护**
   - C++ 编译选项统一在 `ModelingSuiteSrc/cmake/CompilerOptions.cmake` 中维护，新增自有目标调用 `rm_apply_compiler_options(目标名)`；MSVC、GCC/Clang 分支分别设置。语言标准、CRT 和输出目录仍由 `ModelingSuiteSrc/cmake/common.cmake` 管理。
-  - 子项目不得重复设置冲突的语言标准、CRT 或输出目录。
+  - 子项目沿用公共语言标准、CRT 和输出目录。相同工具链、C++ 标准和构建模式下，各产品程序和测试共同使用 `output/<编译器>-cpp<标准>/<构建模式>/`。
 
 - **PLAT-05 构建规则只维护当前 CMake 入口**
   - `ModelingSuiteSrc/CMakeLists.txt` 通过 `add_subdirectory` 加载共享库、启用的产品和测试，只保留 `ModelingSuiteSrc/CMakePresets.json`。
@@ -421,7 +421,7 @@
 - **BUILD-04 第三方依赖与产物保持边界**
   - 所有第三方 `find_package()` 放在 `ModelingSuiteSrc/cmake/Dependencies.cmake`，使用导出目标传递包含和链接信息。
   - 排查可只读查看实际包配置和构建输出；不在本业务工程任务中修改外部 SDK 配方、安装库或生成二进制。
-  - 程序运行时的 DLL、Qt 插件和 OCCT 资源按发布布局配置，不能认为 `CMAKE_PREFIX_PATH` 自动提供运行环境。
+  - 用 [common.cmake](../ModelingSuiteSrc/cmake/common.cmake) 中的 `rm_deploy_runtime(目标名)` 登记新增程序和测试。Qt Widgets 程序加 `QT`，需要 OCCT 运行资源时加 `OCCT`，测试使用的辅助程序通过 `HELPERS` 列出。安装和打包按当前配置统一收集这些目标，程序与测试共享 `bin/` 下的运行依赖。
 
 - **BUILD-05 新增文件核对五项**
   - 编码与文件描述、头文件自包含、目录与清单登记、包含路径大小写、与修改风险匹配的编译或测试。

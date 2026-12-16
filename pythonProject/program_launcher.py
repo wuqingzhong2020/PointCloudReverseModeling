@@ -10,6 +10,8 @@ from .environment import BuildError, Environment
 def launch(env: Environment, mode: str, dry_run: bool = False) -> int:
     """直接运行 Release 或开启可交互 CDB；成功返回仅表示进程创建。"""
     data = env.build_info(mode)
+    if not data["executable"]:
+        raise BuildError("当前配置未启用桌面程序。请启用桌面目标后重新编译。")
     executable = Path(data["executable"])
     if not executable.is_file():
         raise BuildError(f"程序不存在，请先 compile {mode}：{executable}")

@@ -10,12 +10,14 @@ import shlex
 import tempfile
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 
 import envBuild
 from pythonProject.build import check_cache, clean, compile_project, remove_tree
 from pythonProject.deploy import clean_runtime, digest, prepare, verify_runtime
-from pythonProject.environment import BuildError, Environment, checked_path, initialize
+from pythonProject.environment import BuildError, Environment, checked_path, initialize, show_info
 from pythonProject.package import package_project
+from pythonProject.program_launcher import launch
 
 
 class CommandHelpTests(unittest.TestCase):
@@ -138,22 +140,38 @@ class WorkspaceTests(unittest.TestCase):
         path.write_text(text, encoding="utf-8")
         return path
 
-    def make_product(self, mode="release"):
-        exe = self.write(f"output/vc143-cpp20/{mode}/ReverseModeler.exe", "executable")
+    def make_product(self, mode="release", programs=("ReverseModeler.exe",)):
+        executables = [self.write(f"output/vc143-cpp20/{mode}/{name}", "executable")
+                       for name in programs]
         script = self.write(f"build/vc143-cpp20/envbuild/{mode.title()}/deploy.cmake", "# script")
-        data = {"source": self.env.source_dir.as_posix(), "configuration": mode.title(),
-                "executable": exe.as_posix(), "deploy_script": script.as_posix(),
+        desktop = next((p.as_posix() for p in executables if p.name == "ReverseModeler.exe"), "")
+        data = {"schema": 2, "source": self.env.source_dir.as_posix(),
+                "configuration": mode.title(), "deploy_script": script.as_posix(),
+                "executable": desktop, "executables": [p.as_posix() for p in executables],
                 "tag": "vc143-cpp20", "version": "0.1.0", "commit": "abc123", "dirty": True}
         self.write(f"build/vc143-cpp20/envbuild/{mode.title()}/build-info.json", json.dumps(data))
         self.write("build/vc143-cpp20/CPackConfig.cmake", "# package")
-        return exe
+        return executables[0]
 
     def make_manifest(self, exe, paths):
         data = {"executable_sha256": digest(exe), "files": [
             {"path": name, "sha256": digest(exe.parent / name)} for name in paths]}
-        manifest = exe.parent / ".runtime-ReverseModeler.json"
+        manifest = exe.parent / f".runtime-{exe.stem}.json"
         manifest.write_text(json.dumps(data), encoding="utf-8")
         return manifest
+
+    def make_archive(self, command, programs):
+        self.assertIn("CPACK_PACKAGE_FILE_NAME=ModelingSuite", command)
+        work = Path(command[command.index("-B") + 1])
+        work.mkdir(parents=True)
+        archive = work / "ModelingSuite.zip"
+        with ZipFile(archive, "w") as package:
+            for name in programs:
+                package.writestr(f"ModelingSuite/bin/{name}", b"program")
+            package.writestr("ModelingSuite/bin/python/Lib/venv/scripts/nt/venvlaunchert.exe",
+                             b"exe")
+        archive.with_suffix(".zip.sha256").write_text(
+            f"{digest(archive)}  ModelingSuite.zip\n", encoding="utf-8")
 
     def test_relative_sdk_is_relative_to_repository(self):
         self.assertEqual(self.env.prefixes, ((self.root / "SDK 中文").as_posix(),))
@@ -175,6 +193,18 @@ class WorkspaceTests(unittest.TestCase):
         path.write_text(json.dumps(data), encoding="utf-8")
         with self.assertRaisesRegex(BuildError, "构建信息"):
             self.env.build_info("release")
+
+    def test_build_info_rejects_old_schema_and_split_output_paths(self):
+        exe = self.make_product()
+        path = self.env.info_path("release")
+        data = self.env.build_info("release")
+        nested = exe.parent / "tests/test.exe"
+        for change in ({"schema": 1}, {"executables": []},
+                       {"executables": [exe.as_posix(), nested.as_posix()]},
+                       {"executables": [exe.as_posix(), (self.root / "external.exe").as_posix()]}):
+            path.write_text(json.dumps(data | change), encoding="utf-8")
+            with self.subTest(change=change), self.assertRaises(BuildError):
+                self.env.build_info("release")
 
     def test_init_does_not_overwrite_existing_configuration(self):
         path = self.write("envBuild.local.ini", "[build]\ndefault_mode=debug\n")
@@ -268,6 +298,35 @@ class WorkspaceTests(unittest.TestCase):
             prepare(self.env, "release")
         run.assert_not_called()
 
+    def test_test_only_configuration_supports_prepare_info_clean_but_not_desktop_launch(self):
+        exe = self.make_product(programs=("ParametricModelingTests.exe",))
+        library = self.write("output/vc143-cpp20/release/python.dll", "runtime")
+        manifest = self.make_manifest(exe, [library.name])
+        out = io.StringIO()
+        with patch.object(Environment, "tool", return_value=Path("cmake.exe")), \
+                patch.object(Environment, "run") as run, redirect_stdout(out):
+            prepare(self.env, "release")
+            run.assert_called_once()
+            self.assertEqual(show_info(self.root), 0)
+            self.assertIn(exe.name, out.getvalue())
+            with self.assertRaisesRegex(BuildError, "桌面"):
+                launch(self.env, "release", True)
+            clean_runtime(self.env, "release")
+        self.assertTrue(exe.exists())
+        self.assertFalse(library.exists())
+        self.assertFalse(manifest.exists())
+
+    def test_prepare_can_repair_a_partial_build_but_package_requires_all_executables(self):
+        desktop = self.make_product(programs=("ReverseModeler.exe", "ReverseModelingTests.exe"))
+        options = Namespace(command="package", mode="release", dry_run=False)
+        desktop.unlink()
+        with patch.object(Environment, "tool", return_value=Path("cmake.exe")), \
+                patch.object(Environment, "run") as run:
+            prepare(self.env, "release")
+            with self.assertRaisesRegex(BuildError, "ReverseModeler.exe"):
+                package_project(self.env, options)
+        run.assert_called_once()
+
     def test_clean_package_keeps_completed_archives(self):
         archive = self.write("output/packages/published.zip", "published")
         stage = self.write("output/package-staging/attempt/file", "temp")
@@ -333,17 +392,29 @@ class WorkspaceTests(unittest.TestCase):
         self.assertIn("-C", run.call_args.args[0])
         self.assertIn("Release", run.call_args.args[0])
 
+    def test_package_all_builds_default_targets_and_packages_once_per_configuration(self):
+        for mode in ("release", "debug"):
+            self.make_product(mode, ("ParametricModelingTests.exe",))
+        options = envBuild.make_parser().parse_args(["packageAll", "release_debug", "--dry-run"])
+        with patch.object(Environment, "tool", side_effect=lambda name: Path(name)), \
+                patch.object(Environment, "run") as run:
+            package_project(self.env, options)
+        commands = [call.args[0] for call in run.call_args_list]
+        builds = [args for args in commands if "--build" in args]
+        self.assertEqual([args[args.index("--config") + 1] for args in builds],
+                         ["Release", "Debug"])
+        self.assertTrue(all("--target" not in args for args in builds))
+        packages = [args for args in commands if args[0] == Path("cpack")]
+        self.assertEqual([args[args.index("-C") + 1] for args in packages], ["Release", "Debug"])
+
     def test_package_publishes_short_staging_name_with_matching_checksum(self):
-        self.make_product()
+        programs = ("ReverseModeler.exe", "ReverseModelingTests.exe", "ApplicationLogProbe.exe",
+                    "ParametricModelingTests.exe")
+        self.make_product(programs=programs)
         options = Namespace(command="package", mode="release", dry_run=False)
 
         def cpack(command, dry_run):
-            work = Path(command[command.index("-B") + 1])
-            work.mkdir(parents=True)
-            archive = work / "ReverseModeler.zip"
-            archive.write_bytes(b"packaged bytes")
-            archive.with_suffix(".zip.sha256").write_text(
-                f"{digest(archive)}  ReverseModeler.zip\n", encoding="utf-8")
+            self.make_archive(command, programs)
 
         with patch.object(Environment, "tool", return_value=Path("cpack.exe")), \
                 patch.object(Environment, "run", side_effect=cpack):
@@ -351,9 +422,25 @@ class WorkspaceTests(unittest.TestCase):
         archives = list((self.root / "output/packages").glob("*.zip"))
         self.assertEqual(len(archives), 1)
         archive = archives[0]
+        self.assertTrue(archive.name.startswith("ModelingSuite-"))
         self.assertIn("release-abc123-dirty", archive.name)
         self.assertEqual(archive.with_suffix(".zip.sha256").read_text(encoding="utf-8"),
                          f"{digest(archive)}  {archive.name}\n")
+
+    def test_missing_or_stale_program_in_zip_blocks_publication_even_with_matching_hash(self):
+        programs = ("ReverseModeler.exe", "ParametricModelingTests.exe")
+        self.make_product(programs=programs)
+        options = Namespace(command="package", mode="release", dry_run=False)
+        for members in (programs[:1], (*programs, "OldTool.exe")):
+            def cpack(command, dry_run):
+                self.make_archive(command, members)
+
+            with (self.subTest(members=members),
+                  patch.object(Environment, "tool", return_value=Path("cpack.exe")),
+                  patch.object(Environment, "run", side_effect=cpack),
+                  self.assertRaisesRegex(BuildError, "程序清单不匹配")):
+                package_project(self.env, options)
+        self.assertFalse(list((self.root / "output/packages").glob("*.zip")))
 
     def test_package_invalid_checksum_does_not_publish(self):
         self.make_product()
@@ -362,8 +449,8 @@ class WorkspaceTests(unittest.TestCase):
         def cpack(command, dry_run):
             work = Path(command[command.index("-B") + 1])
             work.mkdir(parents=True)
-            (work / "ReverseModeler.zip").write_bytes(b"partial package")
-            (work / "ReverseModeler.zip.sha256").write_text("invalid  ReverseModeler.zip\n")
+            (work / "ModelingSuite.zip").write_bytes(b"partial package")
+            (work / "ModelingSuite.zip.sha256").write_text("invalid  ModelingSuite.zip\n")
 
         with patch.object(Environment, "tool", return_value=Path("cpack.exe")), \
                 patch.object(Environment, "run", side_effect=cpack), self.assertRaises(BuildError):

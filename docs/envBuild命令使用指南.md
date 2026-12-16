@@ -1,6 +1,6 @@
 # envBuild 命令使用指南
 
-`envBuild.py` 可编译和测试逆向建模与参数化建模的目标，并清理构建产物。运行、补部署和打包命令目前适用于逆向建模桌面程序 `ReverseModeler`。**在工程根目录执行即可，不需要进入 `pythonProject`。**
+`envBuild.py` 管理逆向建模与参数化建模的编译、测试、部署、打包和清理。两款产品和对应的 C++ 单元测试共用运行目录，每种构建模式生成一个发布包。`release` 和 `debug` 当前启动逆向建模桌面程序 `ReverseModeler`。**在工程根目录执行即可。**
 
 第一次使用，按 [首次配置与运行](#3-第一次使用) 操作；日常查阅见 [命令速查](#2-命令速查与帮助) 和 [各命令示例](#5-各命令的用法和示例)；交付程序见 [产物与发布包](#6-产物在哪怎样交付)。
 
@@ -70,9 +70,9 @@ python envBuild.py packageAll [release | debug | release_debug] [--jobs <数量>
 | `clean` | 按类别清理产物 | 否 |
 | `compile` | 配置并编译所选目标，按目标部署运行依赖 | 是，默认增量 |
 | `test` | 默认运行相关测试，`test all` 运行全部已启用的测试 | 默认增量构建所需测试目标，可用 `--no-build` 跳过 |
-| `prepareRun` | 为已有程序补齐完整运行环境 | 否 |
-| `package` | 将已有主程序及依赖打成 ZIP | 否 |
-| `packageAll` | 编译主程序、部署、打包 | 是，默认增量 |
+| `prepareRun` | 为已生成的程序和测试补齐共享运行环境 | 否 |
+| `package` | 将已有的全部程序、测试和共享依赖打成一个 ZIP | 否 |
+| `packageAll` | 编译全部默认目标、部署并打包 | 是，默认增量 |
 
 这些命令区分大小写，例如 `prepareRun`、`packageAll`。模式使用小写；`release_debug` 表示分别处理 Release 和 Debug。省略模式时读取 `default_mode`，初始为 `release`。启动命令 `debug` / `release` 始终使用各自固定配置。
 
@@ -224,7 +224,7 @@ occt_resource_dir = <OCCT资源根目录>
 
 ```powershell
 python envBuild.py info
-python envBuild.py compile release --fresh --target ReverseModeler
+python envBuild.py compile release --fresh
 ```
 
 `--fresh` 重建共享 CMake 配置缓存，Debug 和 Release 共用的配置都会更新。它与 `--rebuild` 不同：后者先清理所选模式的编译产物，再重新编译。需要两者时可以组合：
@@ -258,7 +258,7 @@ python envBuild.py init
 
 ### 5.3 compile：编译与自动部署
 
-先运行 CMake 配置，再编译所选模式。省略 `--target` 时编译全部默认目标，包括逆向建模桌面程序、参数化建模命令库和测试程序，**不会运行单元测试**。默认构建通过 CMake 的 `runtime_ready` 核对桌面程序的运行依赖。单独编译可执行目标会核对该目标的部署清单，即使没有重新链接也会补齐缺失的依赖。静态库无需部署。部署失败时整个命令返回失败。
+先运行 CMake 配置，再编译所选模式。省略 `--target` 时编译已启用的全部默认目标，包括桌面程序、命令库和测试程序，**不会运行单元测试**。默认构建通过 CMake 的 `runtime_ready` 核对运行依赖。单独编译可执行目标时，即使没有重新链接，也会按其部署清单补齐缺失的依赖。静态库无需部署。部署失败时整个命令返回失败。
 
 | 参数 | 什么时候用 | 效果 |
 |---|---|---|
@@ -338,11 +338,11 @@ python envBuild.py prepareRun debug
 python envBuild.py prepareRun release_debug --dry-run
 ```
 
-它补齐 Qt 和其他 DLL、平台插件、`qt.conf`、OCCT 资源及相关许可材料，不编译也不启动程序。需要对应模式的 EXE、CMake 生成信息和可访问的 SDK 运行文件；缺少程序或构建信息时先 `compile`。不提供独立的 `deployqt` 和 `--with-qt`，Qt 已包含在完整部署流程中。
+`prepareRun` 按当前配置中已生成的程序和测试补齐所需的 DLL、Python 运行环境、Qt 插件、`qt.conf`、OCCT 资源及许可材料。只编译了部分目标时也可执行。它需要已有的 CMake 生成信息和可访问的 SDK 运行文件，不编译也不启动程序。
 
 ### 5.7 package：打包已有程序
 
-通过 CPack 在独立暂存目录执行 CMake 安装和运行依赖收集，再生成 ZIP。**不会编译源码**，请确认已有 EXE 是想发布的版本；需要源码变更一并编译时使用 `packageAll`。
+通过 CPack 在独立暂存目录安装所有已启用的程序、测试及共享运行依赖，每种模式生成一个 `ModelingSuite-*.zip`。**不会编译源码**，请确认已有 EXE 是要发布的版本。需要编译最新源码时使用 `packageAll`。
 
 ```powershell
 python envBuild.py package release
@@ -351,11 +351,11 @@ python envBuild.py package release_debug
 python envBuild.py package release --dry-run
 ```
 
-要求已有所选模式的主程序、CMake/CPack 生成信息和可访问的 SDK 运行文件。开发输出目录缺少 DLL 时，不要求先 `prepareRun`，安装阶段会独立收集运行依赖。这里只支持 ZIP，不接受 `zip`、`exe` 等额外格式参数。
+所选模式下，当前配置登记的全部 EXE 都必须已生成，包括测试辅助程序。缺少任一文件时，请用对应模式的 `packageAll` 完成编译和打包。安装阶段会从 SDK 收集运行依赖，开发目录缺少 DLL 时也无需先执行 `prepareRun`。请保留 CMake/CPack 生成信息和匹配的 SDK。
 
 ### 5.8 packageAll：编译、部署、打包
 
-先增量编译主程序并完成运行部署，再执行打包。`All` 表示完整流程，不表示默认同时打包 Debug 和 Release，也不表示总是全量重编译。
+按所选模式增量编译全部默认目标并部署运行依赖，然后打包。指定 `release_debug` 会分别生成 Release 和 Debug 两个 ZIP。
 
 ```powershell
 # 日常发布 Release：先编译最新源码，再打包
@@ -371,7 +371,7 @@ python envBuild.py packageAll release --rebuild
 python envBuild.py packageAll release --fresh --dry-run
 ```
 
-该命令固定编译主程序，不接受 `--target`，也不编译或运行单元测试。任一阶段失败，停止后续操作。
+`packageAll` 编译并打包测试程序，不运行测试，也不接受 `--target`。任一阶段失败都会停止后续操作。
 
 ### 5.9 clean：按类别清理
 
@@ -431,13 +431,13 @@ python envBuild.py test all --mode release --no-build --jobs 4
 
 ## 6. 产物在哪，怎样交付
 
-当前预设的常用路径：
+[公共 CMake 设置](../ModelingSuiteSrc/cmake/common.cmake) 将编译产物写入 `output/<编译器>-cpp<标准>/<构建模式>/`。即使为单款产品另建 CMake 构建目录，同一配置仍共用输出目录。请使用同一套 SDK，避免不同版本的同名 DLL 互相覆盖。
 
 | 路径 | 内容 |
 |---|---|
 | `build/vc143-cpp20/` | CMake 工程、缓存、中间文件、部署脚本和构建信息 |
-| `output/vc143-cpp20/release/ReverseModeler.exe` | 开发目录中的 Release 主程序 |
-| `output/vc143-cpp20/debug/ReverseModeler.exe` | 开发目录中的 Debug 主程序 |
+| `output/vc143-cpp20/release/` | 全部 Release 程序、测试、库和运行依赖 |
+| `output/vc143-cpp20/debug/` | 全部 Debug 程序、测试、库和运行依赖 |
 | `output/packages/` | 发布 ZIP 和对应 `.zip.sha256` 校验文件 |
 | `output/package-staging/` | CPack 临时安装和打包工作目录 |
 | `output/log/` | 构建、测试及手工验证日志，以及配套的 JSON 等诊断记录 |
@@ -453,13 +453,17 @@ python envBuild.py compile release 2>&1 | Tee-Object -FilePath output/log/envbui
 
 包名包含版本、平台、工具链、模式、Git 提交标识和时间等信息；最近一次 CMake 配置时工作区有未提交修改，包名会包含 `dirty`。`package` 使用最近一次 CMake 配置生成的版本信息；发布最新源码使用 `packageAll`。每次成功打包生成新的 ZIP 和 `.zip.sha256`，保留之前的成品包。
 
-将 ZIP 完整解压，再运行其中的 **`ReverseModeler/bin/ReverseModeler.exe`**。需要保留整个解压目录，不要只复制 EXE：
+请完整解压 ZIP，保留目录结构。两款产品均启用时，可通过 **`ModelingSuite/bin/ReverseModeler.exe`** 启动逆向建模，也可在同一目录运行两款产品的测试。参数化建模目前提供命令库和单元测试，尚无独立桌面入口。
 
 ```text
-ReverseModeler/
+ModelingSuite/
 ├── bin/
 │   ├── ReverseModeler.exe
+│   ├── ReverseModelingTests.exe
+│   ├── ApplicationLogProbe.exe    # 逆向建模日志测试使用的子进程
+│   ├── ParametricModelingTests.exe
 │   ├── *.dll
+│   ├── python/                    # 共用的 Python 标准库和扩展模块
 │   ├── platforms/                 # Qt 平台插件，以及其他实际需要的插件目录
 │   ├── qt.conf
 │   ├── resources/opencascade/     # OCCT 运行资源
@@ -467,7 +471,7 @@ ReverseModeler/
 └── manifest.json                 # 版本、构建模式、Git 信息及运行文件校验信息
 ```
 
-发布包包含运行依赖，不包含测试程序、用户点云/模型、日志、本地配置或 SDK 的开发头文件、静态库与导入库。Release 用于常规交付，默认不带 PDB；Debug 包带主程序 PDB 和调试运行库，用于内部调试。
+发布包只收集当前配置登记的程序和所需文件。共享依赖只保留一份，输出目录中未登记的 EXE、用户点云、模型、日志、本地配置、SDK 头文件和 `.lib` 均不进入发布包。Release 用于常规交付，不带 PDB。Debug 用于内部调试，包含相应的 PDB 和调试运行库。
 
 传输后如需校验 ZIP，在 PowerShell 中将下列文件名替换为实际包名，比较输出的 SHA256 与对应校验文件的第一项：
 

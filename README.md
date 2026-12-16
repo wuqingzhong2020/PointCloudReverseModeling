@@ -5,9 +5,11 @@
 | 产品 | 当前入口 | 职责 |
 |---|---|---|
 | [逆向建模](ModelingSuiteSrc/ReverseModeling/README.md) | `ReverseModeler` 桌面程序 | 点云识别、几何重建、模型编辑与导出 |
-| [参数化建模](ModelingSuiteSrc/ParametricModeling/README.md) | `ParametricCommands` 静态库和 `ParametricModelingTests` | 已接入会话参数命令和 Python，尚无独立桌面入口或安装包 |
+| [参数化建模](ModelingSuiteSrc/ParametricModeling/README.md) | `ParametricCommands` 静态库和 `ParametricModelingTests` | 已接入会话参数命令和 Python，尚无独立桌面入口 |
 
-第三方库由使用者预先准备，通过 `CMAKE_PREFIX_PATH` 和标准 `find_package()` 接入，可来自 vcpkg 或其他编译方式，也可分布在不同安装目录。工程只声明所需库、版本和组件，不管理第三方库的编译、安装或发布。
+同一构建模式下，所有已启用的程序和 C++ 单元测试共用一个输出目录。交付时，`python envBuild.py packageAll release` 生成一个 `ModelingSuite-*.zip`，共享的 DLL、Python 运行环境和资源各保留一份。
+
+开发者通过 `CMAKE_PREFIX_PATH` 和标准 `find_package()` 接入预先准备的第三方 SDK，可来自 vcpkg 或其他编译方式，也可分布在不同安装目录。使用发布包时无需安装开发 SDK。
 
 ## 文档入口
 
@@ -77,7 +79,7 @@ PointCloudReverseModeling/
 
 默认开启 `BUILD_REVERSE_MODELING` 和 `BUILD_PARAMETRIC_MODELING`。可以用 `python envBuild.py compile release --target ParametricModelingTests` 只编译参数化测试及其依赖。若机器只准备了参数化所需的 SDK，请按[独立构建说明](ModelingSuiteSrc/ParametricModeling/README.md#独立构建)在单独的构建目录关闭 `BUILD_REVERSE_MODELING`。仅维护逆向建模时可同样设置 `-DBUILD_PARAMETRIC_MODELING=OFF`。
 
-当前启动、调试、安装和打包命令针对 `ReverseModeler`。下表列出默认构建所需的全部依赖。
+`release` 和 `debug` 当前启动 `ReverseModeler`。安装和打包覆盖当前配置中已启用的程序、测试和测试辅助程序。
 
 ### 环境与依赖
 
@@ -129,20 +131,20 @@ python envBuild.py packageAll release
 | `compile [模式]` | 默认编译两个产品及测试，自动部署可执行程序的依赖，不运行测试 |
 | `test` / `test all` | 默认按 Git 改动运行相关测试，`test all` 运行全部已启用的测试 |
 | `release` / `debug` | 直接运行 Release / 用 CDB 调试 Debug；均不编译 |
-| `prepareRun [模式]` | 手动补部署 DLL、Qt 插件和 OCCT 资源，不编译 |
-| `package [模式]` | 将已有主程序及依赖通过 CMake 安装规则打成 ZIP，不编译 |
-| `packageAll [模式]` | 编译主程序、自动部署并打包 |
+| `prepareRun [模式]` | 为已生成的程序和测试补齐运行依赖，不编译 |
+| `package [模式]` | 将当前配置的全部程序、测试和共享依赖打成一个 ZIP，需已编译 |
+| `packageAll [模式]` | 编译全部默认目标、自动部署并打包，不运行测试 |
 | `clean [类别] [模式]` | 默认仅清理编译产物；具体删除与保留范围见 `clean -h` |
 
 模式支持 `release`、`debug`、`release_debug`，初始默认 Release。全部命令支持 `-h/--help`；空命令显示总帮助，输错命令或参数显示相关帮助并返回 2。有副作用的命令支持 `--dry-run`。`compile` 可用 `--target` 选择 `ReverseModeler`、`ReverseModelingTests`、`ParametricCommands` 或 `ParametricModelingTests`，也支持 `--jobs`、`--rebuild`、`--fresh`。更换 SDK 后需显式 `--fresh` 重建缓存。
 
 局部修改后运行 `python envBuild.py test`。想先看选中了哪些测试及原因，可加 `--dry-run`。跨模块改动或发版前建议运行 `python envBuild.py test all`。指定文件或 Git 对照版本的示例见[选择测试范围](ModelingSuiteSrc/tests/README.md#选择测试范围)。
 
-中间文件位于 `build/vc143-cpp20/`，当前 Release 可执行文件位于 `output/vc143-cpp20/release/`。默认全仓输出规则为 `output/<编译器>-cpp<标准>/<构建模式>/`，由 [common.cmake](ModelingSuiteSrc/cmake/common.cmake) 设置。
+[common.cmake](ModelingSuiteSrc/cmake/common.cmake) 将编译产物统一写入 `output/<编译器>-cpp<标准>/<构建模式>/`。以当前预设为例，Release 的程序、测试和依赖都在 `output/vc143-cpp20/release/`，Debug 使用同级的 `debug/`。单独配置某款产品时，CMake 缓存和中间文件仍放在各自的 `build/` 子目录中。写入同一输出目录的构建应使用同一套 SDK。
 
 构建、测试和手工验证时留存的日志及配套诊断记录统一放在 `output/log/`，不散放在 `output/` 根目录；日志不提交 Git、不进入发布包。命令默认输出到终端，保存示例见 [命令使用指南](docs/envBuild命令使用指南.md#6-产物在哪怎样交付)。
 
-### 逆向建模运行与发布
+### 逆向建模运行
 
 `ReverseModeler` 启动后自动写入 `ReverseModeler-年月日-时分秒-毫秒-进程号.log`，包含 Qt 消息、工作台提示、命令及内部预览任务的时间、级别、线程、任务编号、参数、结果和耗时。每次启动独立文件，约 10 MiB 分卷，自动清理 30 天前的本程序运行日志；原 `commands.log` 继续保留。开发目录使用 `output/log/`；安装版或该目录不可写时使用 `%LOCALAPPDATA%/ReverseModeling/ReverseModeler/log/`，实际路径记录在启动日志中。
 
@@ -161,9 +163,11 @@ python -m unittest discover -s ModelingSuiteSrc/tests/python -v
 
 主程序启动支持 `--input_file 点云.pcd`、`--output_dir 输出目录`、`--record_file 录制.py`、`-c 命令 [参数...]`、`-f 脚本.py [参数...]` 和 `-h/--help`。只优先提取这三个指定的全局路径键，再解析 `-c/-f`；`--spacing` 等业务参数保留。指定输出目录后，顶部“导出并退出”将完整模型交付为 `reserveModel.step` 和两字段 `result.json`，成功提交才退出；普通导出和关闭不标记成功。`-h/--help` 在终端打印用法后直接退出，不打开 GUI；`--record_file` 最先开始录制，已有文件直接覆盖并打印日志；启动路径会转换为命令写入脚本。`project.export_and_exit` 交付后保存录制并退出；其他 `-c/-f` 执行完保持工作台打开，脚本通过 `sys.argv[1:]` 读取参数。更多示例见[启动参数说明](docs/命令框架与Python使用指南.md#启动时执行命令或脚本)。
 
-两款产品各有一个测试程序，构建时会部署各自的运行库。按产品标签或 Google Test 套件筛选的命令见[测试程序说明](ModelingSuiteSrc/tests/README.md#按产品或套件运行)。
+### 统一发布
 
-ZIP 和 SHA256 校验文件位于 `output/packages/`。发布包仅收集安装规则指定的主程序和运行环境，不包含测试程序、用户点云/模型和旧 EXE。解压后运行 `ReverseModeler/bin/ReverseModeler.exe`；Debug 包仅用于内部开发，包含主程序 PDB。
+`envBuild.py` 将 ZIP 和 SHA256 校验文件放在 `output/packages/`。默认构建的 [发布包](docs/envBuild命令使用指南.md#6-产物在哪怎样交付) 解压后，`ModelingSuite/bin/` 同时包含 `ReverseModeler.exe`、`ReverseModelingTests.exe`、`ParametricModelingTests.exe` 和日志测试需要的 `ApplicationLogProbe.exe`。`ModelingSuite/manifest.json` 记录版本和校验信息。可直接启动桌面程序或[按套件运行测试](ModelingSuiteSrc/tests/README.md#按产品或套件运行)。
+
+安装规则只收集已登记的程序和所需文件，排除用户点云、模型、日志及未登记的 EXE。Release 包不含 PDB，内部调试用的 Debug 包包含对应的 PDB。
 
 也可在仓库根目录直接调用 CMake。`-S` 指定 C++ 源码目录，命令生成仍使用带 Jinja2 的构建机 Python。
 
@@ -175,7 +179,7 @@ cmake --install build/vc143-cpp20 --config Release --prefix output/install/relea
 cpack --config build/vc143-cpp20/CPackConfig.cmake -C Release -G ZIP -B output/package-staging/manual-release
 ```
 
-`cmake --install` 和直接 `cpack` 均不编译；已有主程序和匹配 SDK 必须可用。完整部署规则见 [Runtime.cmake](ModelingSuiteSrc/cmake/Runtime.cmake)，安装/打包规则见 [Packaging.cmake](ModelingSuiteSrc/cmake/Packaging.cmake)。
+`cmake --install` 和直接 `cpack` 均不编译。请先构建当前配置的全部默认目标，并保留匹配的 SDK。完整部署规则见 [Runtime.cmake](ModelingSuiteSrc/cmake/Runtime.cmake)，安装/打包规则见 [Packaging.cmake](ModelingSuiteSrc/cmake/Packaging.cmake)。
 
 ### VS Code
 

@@ -1,0 +1,16 @@
+# 一次只运行一个部署进程，各自释放共享目录锁并保留按目标校验的清单。
+cmake_minimum_required(VERSION 3.25)
+set(targets [==[@runtime_targets@]==])
+set(executables [==[@RM_RUNTIME_EXES@]==])
+set(prepared FALSE)
+foreach(target exe IN ZIP_LISTS targets executables)
+    if(RM_FORCE AND NOT EXISTS "${exe}")
+        continue()
+    endif()
+    execute_process(COMMAND "${CMAKE_COMMAND}" "-DRM_FORCE=${RM_FORCE}" -P
+        "${CMAKE_CURRENT_LIST_DIR}/deploy-${target}.cmake" COMMAND_ERROR_IS_FATAL ANY)
+    set(prepared TRUE)
+endforeach()
+if(NOT prepared)
+    message(FATAL_ERROR "No executables to deploy. Compile first.")
+endif()
