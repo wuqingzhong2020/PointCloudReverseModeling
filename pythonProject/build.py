@@ -14,14 +14,14 @@ def check_cache(env: Environment, fresh: bool) -> None:
     if not cache or fresh:
         return
     expected = {
-        "CMAKE_HOME_DIRECTORY": env.root.as_posix(),
+        "CMAKE_HOME_DIRECTORY": env.source_dir.as_posix(),
         "CMAKE_GENERATOR": env.preset["generator"],
         "CMAKE_GENERATOR_PLATFORM": env.preset.get("architecture", "x64"),
         "CMAKE_GENERATOR_TOOLSET": env.preset.get("toolset", "v143"),
     }
     for key, value in expected.items():
         if cache.get(key, "").replace("\\", "/").lower() != value.lower():
-            raise BuildError(f"缓存 {key} 与当前预设不符，请使用 --fresh 或另一构建目录")
+            raise BuildError(f"缓存 {key} 与当前预设不符，请运行 python envBuild.py compile --fresh 或使用另一构建目录")
     normalize = lambda values: tuple(os.path.normcase(str(Path(p).resolve())) for p in values if p)
     old = normalize(cache.get("CMAKE_PREFIX_PATH", "").split(";"))
     if env.prefixes and old != normalize(env.prefixes):
@@ -31,7 +31,7 @@ def check_cache(env: Environment, fresh: bool) -> None:
 def configure_project(env: Environment, fresh: bool, dry: bool) -> None:
     """配置构建目录，编译和测试共用同一套预设及 SDK 参数。"""
     check_cache(env, fresh)
-    command: list[str | Path] = [env.tool("cmake"), "--preset", env.preset_name]
+    command: list[str | Path] = [env.tool("cmake"), "-S", env.source_dir, "--preset", env.preset_name]
     if fresh:
         command.append("--fresh")
     if env.prefixes:
@@ -61,7 +61,7 @@ def build_targets(env: Environment, mode: str, targets: list[str], jobs: int,
     env.run(build, dry)
     # 只清理运行库后可执行文件无需重新链接，仍要检查所选目标的部署。
     for target in targets:
-        if target in ("ReverseModeler", "ReverseServiceTests", "ParametricCommandTests"):
+        if target in ("ReverseModeler", "ReverseModelingTests", "ParametricModelingTests"):
             script = env.build_dir / "envbuild" / mode.title() / f"deploy-{target}.cmake"
             env.run([cmake, "-P", script], dry)
 

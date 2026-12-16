@@ -6,7 +6,7 @@
 
 ## 1. 从哪里运行
 
-**工程根目录**是同时包含 `envBuild.py`、`CMakeLists.txt` 和 `CMakePresets.json` 的目录，即你克隆或解压工程的位置。工程可以放在任意盘符和目录下。
+**工程根目录**指包含 `envBuild.py` 和 `ModelingSuiteSrc/` 的仓库目录。C++ 源码、[CMake 入口](../ModelingSuiteSrc/CMakeLists.txt)和[构建预设](../ModelingSuiteSrc/CMakePresets.json)位于 `ModelingSuiteSrc/` 中。脚本从仓库根目录读取本机配置，构建目录 `build/` 和产物目录 `output/` 也在仓库根目录。
 
 在工程根目录打开终端（PowerShell 或 Git Bash），即可执行后续命令：
 
@@ -54,7 +54,7 @@ python envBuild.py debug [--dry-run] [-h | --help]
 python envBuild.py release [--dry-run] [-h | --help]
 python envBuild.py clean [out | 3rd | out_3rd] [release | debug | release_debug] [--dry-run] [-h | --help]
 python envBuild.py clean {build | package | all} [--dry-run] [-h | --help]
-python envBuild.py compile [release | debug | release_debug] [--target {ReverseModeler | ReverseServiceTests | ParametricCommands | ParametricCommandTests}] [--jobs <数量>] [--rebuild] [--fresh] [--dry-run] [-h | --help]
+python envBuild.py compile [release | debug | release_debug] [--target {ReverseModeler | ReverseModelingTests | ParametricCommands | ParametricModelingTests}] [--jobs <数量>] [--rebuild] [--fresh] [--dry-run] [-h | --help]
 python envBuild.py test [related | all] [--mode {release | debug | release_debug}] [--base <Git引用> | --files <文件> ...] [--jobs <数量>] [--no-build] [--dry-run] [-h | --help]
 python envBuild.py prepareRun [release | debug | release_debug] [--dry-run] [-h | --help]
 python envBuild.py package [release | debug | release_debug] [--dry-run] [-h | --help]
@@ -92,7 +92,9 @@ python envBuild.py clean --help
 
 ## 3. 第一次使用
 
-在根目录执行：
+若沿用迁移到 `ModelingSuiteSrc/` 之前的 CMake 缓存，首次编译使用 `python envBuild.py compile release --fresh` 更新源码路径。
+
+在仓库根目录初始化本机配置。
 
 ```powershell
 python envBuild.py init
@@ -130,7 +132,7 @@ python envBuild.py packageAll release
 |---|---|
 | `envBuild.example.ini` | 仓库内的字段模板和默认值 |
 | `envBuild.local.ini` | 本机配置，由 `init` 首次生成，已被 Git 忽略；日常修改此文件 |
-| `CMakePresets.json` | CMake 生成器、工具链、架构及构建目录；一般保持现有预设 |
+| `ModelingSuiteSrc/CMakePresets.json` | CMake 生成器、工具链、架构及构建目录；一般保持现有预设 |
 | `build/vc143-cpp20/CMakeCache.txt` | CMake 实际配置结果，由 CMake 管理 |
 
 配置读取时，先读模板，再用本地文件覆盖同名字段。因此本地文件可以只保留需要修改的项。`init` 不覆盖已有本地配置，也不下载 SDK。
@@ -169,7 +171,7 @@ occt_resource_dir =
 
 | 配置项 | 填法与作用 |
 |---|---|
-| `build.configure_preset` | 根 `CMakePresets.json` 中的配置预设名，目前使用 `vc143-cpp20` |
+| `build.configure_preset` | `ModelingSuiteSrc/CMakePresets.json` 中的配置预设名，目前使用 `vc143-cpp20` |
 | `build.default_mode` | `release`、`debug` 或 `release_debug`；影响支持模式但未显式指定模式的命令 |
 | `build.parallel_jobs` | 非负整数；`0` 交给构建工具决定，`8` 表示最多 8 个并行构建任务 |
 | `dependencies.prefix_paths` | SDK **安装前缀**，不是 `bin` 或某个 DLL 文件；多个前缀每行一个 |
@@ -261,9 +263,9 @@ python envBuild.py init
 | 参数 | 什么时候用 | 效果 |
 |---|---|---|
 | `--target ReverseModeler` | 只需要桌面主程序 | 仅编译主程序并部署其运行环境 |
-| `--target ReverseServiceTests` | 测试逆向建模 | 编译测试程序并部署其运行依赖 |
+| `--target ReverseModelingTests` | 测试逆向建模 | 编译几何、命令服务和工作台共用的测试程序并部署依赖 |
 | `--target ParametricCommands` | 开发参数化建模命令 | 编译命令静态库及其依赖 |
-| `--target ParametricCommandTests` | 测试参数化建模命令 | 编译命令测试程序并部署其运行依赖 |
+| `--target ParametricModelingTests` | 测试参数化建模 | 编译参数化建模测试程序并部署依赖 |
 | `--jobs 8` | 希望指定并行任务数 | 本次使用 8 个并行任务，覆盖配置文件；必须是正整数 |
 | `--rebuild` | 希望清理旧编译产物后重新编译 | 清理所选模式后编译，保留 SDK 和已完成的发布 ZIP |
 | `--fresh` | 更换 SDK，或需要重建 CMake 配置缓存 | 更新 Debug/Release 共用的配置缓存，不等于清理全部编译产物 |
@@ -280,11 +282,11 @@ python envBuild.py compile release --target ReverseModeler --jobs 8
 python envBuild.py compile debug --target ReverseModeler
 
 # 仅编译 Debug 逆向建模单元测试程序
-python envBuild.py compile debug --target ReverseServiceTests
+python envBuild.py compile debug --target ReverseModelingTests
 
 # 编译参数化建模命令库或其测试程序
 python envBuild.py compile release --target ParametricCommands
-python envBuild.py compile release --target ParametricCommandTests
+python envBuild.py compile release --target ParametricModelingTests
 
 # 两个模式分别编译
 python envBuild.py compile release_debug
@@ -296,7 +298,7 @@ python envBuild.py compile release --rebuild
 python envBuild.py compile release --fresh --dry-run
 ```
 
-`--target` 一次选择一个目标，CMake 会同时构建它的依赖。`--jobs`、`--rebuild`、`--fresh` 可组合。测试运行方法见 [测试程序说明](../tests/README.md)。
+`--target` 一次选择一个目标，CMake 会同时构建它的依赖。`--jobs`、`--rebuild`、`--fresh` 可组合。测试运行方法见 [测试程序说明](../ModelingSuiteSrc/tests/README.md)。
 
 即使只编译主程序，当前工程在 CMake 配置阶段仍会查找 Google Test，因此 SDK 也需要包含它。
 
@@ -419,13 +421,13 @@ python envBuild.py clean all --dry-run
 python envBuild.py test --base origin/main --dry-run
 
 # 仅按两个文件选择测试，使用 Debug 配置
-python envBuild.py test --mode debug --files ReverseModeling/geometry/PlateThickness.cpp tests/plate_hole_tests.cpp
+python envBuild.py test --mode debug --files ModelingSuiteSrc/ReverseModeling/geometry/PlateThickness.cpp ModelingSuiteSrc/tests/ReverseModelingTests/plate_hole_tests.cpp
 
 # 复用已编译的 Release 测试程序执行全量测试
 python envBuild.py test all --mode release --no-build --jobs 4
 ```
 
-`--base` 和 `--files` 仅用于 `related`，两者互斥。`--files` 接受一个或多个相对工程根目录的文件路径。使用 `--no-build` 前应确认测试程序与源码一致。筛选依据和适用范围见[测试说明](../tests/README.md#选择测试范围)。
+`--base` 和 `--files` 仅用于 `related`，两者互斥。`--files` 接受一个或多个相对工程根目录的文件路径。使用 `--no-build` 前应确认测试程序与源码一致。筛选依据和适用范围见[测试说明](../ModelingSuiteSrc/tests/README.md#选择测试范围)。
 
 ## 6. 产物在哪，怎样交付
 

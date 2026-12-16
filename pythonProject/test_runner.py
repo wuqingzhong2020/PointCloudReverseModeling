@@ -12,8 +12,9 @@ from .test_selection import explicit_files, select_suites
 
 # 这些测试在 CTest 中各自注册为一个条目，其余套件由 Google Test 发现。
 _PYTHON = {"CommandGeneratorUnitTests", "EnvBuildUnitTests"}
-_STANDALONE = _PYTHON | {"WorkbenchDockTests", "ParametricCommandTests"}
-_TARGETS = {"ReverseServiceTests", "WorkbenchDockTests", "ParametricCommandTests"}
+_STANDALONE = _PYTHON | {"ParametricModelingTests"}
+_TARGETS = {"BUILD_REVERSE_MODELING": "ReverseModelingTests",
+            "BUILD_PARAMETRIC_MODELING": "ParametricModelingTests"}
 
 
 def ctest_filter(suites: set[str]) -> str:
@@ -31,17 +32,17 @@ def ctest_filter(suites: set[str]) -> str:
 def _target(suite: str) -> str:
     if suite in _PYTHON:
         return ""
-    return suite if suite in _TARGETS else "ReverseServiceTests"
+    return suite if suite in _STANDALONE else "ReverseModelingTests"
 
 
 def _enabled_targets(env: Environment) -> set[str]:
-    enabled = _TARGETS.copy()
+    enabled = set()
     cache = read_cache(env.build_dir / "CMakeCache.txt")
-    for option, targets in (("BUILD_REVERSE_MODELING", {"ReverseServiceTests", "WorkbenchDockTests"}),
-                            ("BUILD_PARAMETRIC_MODELING", {"ParametricCommandTests"})):
+    for option, target in _TARGETS.items():
         if cache.get(option, "ON").upper() in ("OFF", "NO", "FALSE", "0"):
-            enabled -= targets
             print(f"{option} 已关闭，跳过该产品的测试")
+        else:
+            enabled.add(target)
     return enabled
 
 

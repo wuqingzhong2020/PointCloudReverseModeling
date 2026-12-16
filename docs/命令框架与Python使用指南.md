@@ -1,6 +1,6 @@
 # 命令框架与 Python 使用指南
 
-逆向建模和参数化建模使用[同一套命令框架](../Shared/README.md)。第 1 至 3 节介绍逆向建模的桌面工作流，第 4 至 6 节说明共享规则、代码生成和宿主绑定。[参数化建模示例](../ParametricModeling/README.md)展示如何接入独立命令集。
+逆向建模和参数化建模使用[同一套命令框架](../ModelingSuiteSrc/Shared/README.md)。第 1 至 3 节介绍逆向建模的桌面工作流，第 4 至 6 节说明共享规则、代码生成和宿主绑定。[参数化建模示例](../ModelingSuiteSrc/ParametricModeling/README.md)展示如何接入独立命令集。
 
 `ReverseModeler` 的按钮、命令窗口和内建 Python 共用命令服务。入口为 **窗口 → 命令窗口**。窗口采用终端式交互，统一以 `rm>` 提示符输入和显示建模命令，没有模式切换。同一输入框自动识别建模命令和 Python 语句：`cloud.import 参数` 仍直接使用命令解析器，`print("aaaa")`、赋值、`import`、循环等交给 CPython。纯建模命令无需初始化解释器，两类输入都在同一常驻工作线程执行。
 
@@ -278,25 +278,25 @@ project.undo
 
 通用库 `RmCommandManager` 只有 C++20 标准库依赖。共享静态库 `RmCommandRuntime` 链接 nlohmann_json 和系统线程，并通过 `find_package(cpython CONFIG REQUIRED)`、`CPython::Python` 和 `pybind11::headers` 使用 SDK；`PYBIND11_NOPYTHON=ON` 避免绑定工具选错解释器。
 
-生成器是构建工具，需要 Python 和 Jinja2。可在工程根目录创建独立环境，产品不会携带这个环境：
+生成器需要 Python 和 Jinja2。以下命令均从仓库根目录执行，独立生成环境保留在 `build/codegen-python/`，不随产品分发。
 
 ```powershell
 python -m venv build/codegen-python
-build/codegen-python/Scripts/python.exe -m pip install -r commandManager/generator/requirements.txt
+build/codegen-python/Scripts/python.exe -m pip install -r ModelingSuiteSrc/commandManager/generator/requirements.txt
 python envBuild.py compile release
 ```
 
 CMake 优先使用上述目录，也可以用 `-DRM_CODEGEN_PYTHON=<具有Jinja2的python路径>` 指定。依赖缺失会明确报错，不在配置期间自动联网安装。`envBuild.py` 自身仍只使用标准库。
 
 ```powershell
-build/codegen-python/Scripts/python.exe -B commandManager/generator/rm_command_gen.py --help
-build/codegen-python/Scripts/python.exe -B commandManager/generator/rm_command_gen.py check --input ReverseModeling/commandDefinitions/cloud.rmdef
-build/codegen-python/Scripts/python.exe -B commandManager/generator/rm_command_gen.py docs --manifest ReverseModeling/commandDefinitions/modules.json --docs-output docs/commands --work-dir build/vc143-cpp20/ReverseModeling/RmCommandDefinitions/generator
-build/codegen-python/Scripts/python.exe -B commandManager/generator/rm_command_gen.py --manifest ReverseModeling/commandDefinitions/modules.json --output ReverseModeling/execCommonds --docs docs/commands --work-dir build/vc143-cpp20/ReverseModeling/RmCommandDefinitions/generator
+build/codegen-python/Scripts/python.exe -B ModelingSuiteSrc/commandManager/generator/rm_command_gen.py --help
+build/codegen-python/Scripts/python.exe -B ModelingSuiteSrc/commandManager/generator/rm_command_gen.py check --input ModelingSuiteSrc/ReverseModeling/commandDefinitions/cloud.rmdef
+build/codegen-python/Scripts/python.exe -B ModelingSuiteSrc/commandManager/generator/rm_command_gen.py docs --manifest ModelingSuiteSrc/ReverseModeling/commandDefinitions/modules.json --docs-output ModelingSuiteSrc/ReverseModeling/docs/commands --work-dir build/vc143-cpp20/ReverseModeling/RmCommandDefinitions/generator
+build/codegen-python/Scripts/python.exe -B ModelingSuiteSrc/commandManager/generator/rm_command_gen.py --manifest ModelingSuiteSrc/ReverseModeling/commandDefinitions/modules.json --output ModelingSuiteSrc/ReverseModeling/execCommonds --docs ModelingSuiteSrc/ReverseModeling/docs/commands --work-dir build/vc143-cpp20/ReverseModeling/RmCommandDefinitions/generator
 # 仅刷新 cloud 模块，总注册入口仍包含其他启用模块
-build/codegen-python/Scripts/python.exe -B commandManager/generator/rm_command_gen.py --manifest ReverseModeling/commandDefinitions/modules.json --output ReverseModeling/execCommonds --docs docs/commands --work-dir build/vc143-cpp20/ReverseModeling/RmCommandDefinitions/generator --module cloud
+build/codegen-python/Scripts/python.exe -B ModelingSuiteSrc/commandManager/generator/rm_command_gen.py --manifest ModelingSuiteSrc/ReverseModeling/commandDefinitions/modules.json --output ModelingSuiteSrc/ReverseModeling/execCommonds --docs ModelingSuiteSrc/ReverseModeling/docs/commands --work-dir build/vc143-cpp20/ReverseModeling/RmCommandDefinitions/generator --module cloud
 # 参数化建模使用自己的清单、输出目录、文档和构建中间文件
-build/codegen-python/Scripts/python.exe -B commandManager/generator/rm_command_gen.py --manifest ParametricModeling/commandDefinitions/modules.json --output ParametricModeling/generated/commands --docs ParametricModeling/docs/commands --work-dir build/vc143-cpp20/ParametricModeling/PmCommandDefinitions/generator
+build/codegen-python/Scripts/python.exe -B ModelingSuiteSrc/commandManager/generator/rm_command_gen.py --manifest ModelingSuiteSrc/ParametricModeling/commandDefinitions/modules.json --output ModelingSuiteSrc/ParametricModeling/generated/commands --docs ModelingSuiteSrc/ParametricModeling/docs/commands --work-dir build/vc143-cpp20/ParametricModeling/PmCommandDefinitions/generator
 # 在相同参数后加 --check，只检查生成文件是否一致
 ```
 
@@ -306,8 +306,8 @@ build/codegen-python/Scripts/python.exe -B commandManager/generator/rm_command_g
 
 | 产品 | 定义目标 | C++ 命名空间 | 源码目录 | 帮助目录 |
 |---|---|---|---|---|
-| 逆向建模 | `RmCommandDefinitions` | `rmcmd` | `ReverseModeling/execCommonds/` | `docs/commands/` |
-| 参数化建模 | `PmCommandDefinitions` | `pmcmd` | `ParametricModeling/generated/commands/` | `ParametricModeling/docs/commands/` |
+| 逆向建模 | `RmCommandDefinitions` | `rmcmd` | `ModelingSuiteSrc/ReverseModeling/execCommonds/` | `ModelingSuiteSrc/ReverseModeling/docs/commands/` |
+| 参数化建模 | `PmCommandDefinitions` | `pmcmd` | `ModelingSuiteSrc/ParametricModeling/generated/commands/` | `ModelingSuiteSrc/ParametricModeling/docs/commands/` |
 
 `modules.json` 的可选顶层字段 `namespace` 指定单个 C++ 命名空间标识符，缺省为 `rmcmd`。此字段不影响原生命令名、帮助格式或 Python 模块名 `rm`。执行 `rm.help()` 时只显示当前宿主注册的命令。
 
@@ -363,7 +363,7 @@ manager.freeze();
 `RmCommandManager` 可以脱离产品配置和编译。
 
 ```powershell
-cmake -S commandManager -B build/command-library-vc143 -G "Visual Studio 17 2022" -A x64 -T v143
+cmake -S ModelingSuiteSrc/commandManager -B build/command-library-vc143 -G "Visual Studio 17 2022" -A x64 -T v143
 cmake --build build/command-library-vc143 --config Release
 cmake --install build/command-library-vc143 --config Release --prefix output/command-sdk
 ```
@@ -371,12 +371,12 @@ cmake --install build/command-library-vc143 --config Release --prefix output/com
 消费者使用安装后的 `RmCommandManager::RmCommandManager` CMake 目标。框架不要求业务绑定完整；纯校验工具只注册定义即可。
 
 ```powershell
-build/codegen-python/Scripts/python.exe -B tests/commandManager/test_generator.py
+build/codegen-python/Scripts/python.exe -B ModelingSuiteSrc/tests/commandManager/test_generator.py
 cmake --build build/vc143-cpp20 --config Release
 ctest --test-dir build/vc143-cpp20 -C Release --output-on-failure
 ```
 
-逆向建模命令见 [cloud](commands/cloud.md)、[model](commands/model.md)、[project](commands/project.md)、[file](commands/file.md)。参数化建模命令见 [parameter](../ParametricModeling/docs/commands/parameter.md)。
+逆向建模命令见 [cloud](../ModelingSuiteSrc/ReverseModeling/docs/commands/cloud.md)、[model](../ModelingSuiteSrc/ReverseModeling/docs/commands/model.md)、[project](../ModelingSuiteSrc/ReverseModeling/docs/commands/project.md)、[file](../ModelingSuiteSrc/ReverseModeling/docs/commands/file.md)。参数化建模命令见 [parameter](../ModelingSuiteSrc/ParametricModeling/docs/commands/parameter.md)。
 
 ### 移动和旋转模型部件
 

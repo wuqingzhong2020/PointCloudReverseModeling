@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from .environment import BuildError
+from .environment import SOURCE_DIR, BuildError
 
 
 # 这些文件同时服务多个功能，只有它们需要读取实际改动内容。
@@ -26,9 +26,41 @@ def _git(root: Path, *args: str) -> bytes:
     return result.stdout
 
 
-def _changed_lines(root: Path, revision: str, name: str) -> str:
-    patch = _git(root, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames",
-                 "--unified=0", revision, "--", name)
+def _layout_move(old: str, new: str) -> bool:
+    """同一源码移入源码根，或测试从公共目录移入产品目录。"""
+    old = old.removeprefix(f"{SOURCE_DIR}/")
+    new = new.removeprefix(f"{SOURCE_DIR}/")
+    if old == new:
+        return True
+    if not old.startswith("tests/"):
+        return False
+    relative = old.removeprefix("tests/")
+    return new in (f"tests/ReverseModelingTests/{relative}", f"tests/ParametricModelingTests/{relative}")
+
+
+def _tracked_paths(root: Path, revision: str) -> dict[str, str]:
+    """记录新旧路径，跨源码根迁移时跳过内容未变的文件。"""
+    tracked = _git(root, "diff", "--name-status", "-z", "--find-renames", "--no-ext-diff",
+                   revision, "--")
+    fields = iter(tracked.decode("utf-8", errors="surrogateescape").split("\0")[:-1])
+    paths = {}
+    for status in fields:
+        name = next(fields)
+        if status.startswith("R"):
+            old, name = name, next(fields)
+            if _layout_move(old, name):
+                if status != "R100":
+                    paths[name] = old
+                continue
+            paths[old] = old
+        paths[name] = name
+    return paths
+
+
+def _changed_lines(root: Path, revision: str, name: str, old: str) -> str:
+    paths = (name,) if old == name else (old, name)
+    patch = _git(root, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames",
+                 "--unified=0", revision, "--", *paths)
     # 从首个差异块开始读取，保留代码本身以 ++ 或 -- 开头的行。
     lines = patch.decode("utf-8", errors="replace").splitlines()
     start = next((i for i, line in enumerate(lines) if line.startswith("@@ ")), len(lines))
@@ -50,23 +82,23 @@ def _changed_lines(root: Path, revision: str, name: str) -> str:
 
 
 def changed_files(root: Path, base: str | None = None) -> dict[str, str]:
-    """返回暂存、未暂存与未跟踪文件的并集。重命名同时报告旧路径和新路径。"""
+    """返回暂存、未暂存与未跟踪文件的并集。普通重命名同时报告旧路径和新路径。"""
     ref = "HEAD" if base is None else base
     if not ref.strip() or ref.startswith("-"):
         raise BuildError("请提供有效的 Git 基准版本，例如 HEAD~1 或 origin/main。")
     revision = _git(root, "rev-parse", "--verify", "--end-of-options",
                     f"{ref}^{{commit}}").decode("ascii").strip()
-    tracked = _git(root, "diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", revision, "--")
+    tracked = _tracked_paths(root, revision)
     untracked = _git(root, "ls-files", "--others", "--exclude-standard", "-z", "--")
     new = set(untracked.decode("utf-8", errors="surrogateescape").split("\0"))
-    paths = new.union(tracked.decode("utf-8", errors="surrogateescape").split("\0"))
     result = {}
-    for name in sorted(paths - {""}):
+    for name in sorted(new.union(tracked) - {""}):
         result[name] = ""
-        if name in _SHARED_FILES or (name.startswith("ReverseModeling/commandDefinitions/")
-                                     and name.endswith(".rmdef")):
+        relative = name.removeprefix(f"{SOURCE_DIR}/")
+        if relative in _SHARED_FILES or (relative.startswith("ReverseModeling/commandDefinitions/")
+                                         and relative.endswith(".rmdef")):
             if name not in new:
-                result[name] = _changed_lines(root, revision, name)
+                result[name] = _changed_lines(root, revision, name, tracked[name])
             elif not (root / name).is_symlink():
                 result[name] = (root / name).read_text(encoding="utf-8-sig", errors="replace")
     return result

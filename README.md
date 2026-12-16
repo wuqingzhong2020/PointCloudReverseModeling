@@ -4,8 +4,8 @@
 
 | 产品 | 当前入口 | 职责 |
 |---|---|---|
-| [逆向建模](ReverseModeling/README.md) | `ReverseModeler` 桌面程序 | 点云识别、几何重建、模型编辑与导出 |
-| [参数化建模](ParametricModeling/README.md) | `ParametricCommands` 静态库和 `ParametricCommandTests` | 已接入会话参数命令和 Python，尚无独立桌面入口或安装包 |
+| [逆向建模](ModelingSuiteSrc/ReverseModeling/README.md) | `ReverseModeler` 桌面程序 | 点云识别、几何重建、模型编辑与导出 |
+| [参数化建模](ModelingSuiteSrc/ParametricModeling/README.md) | `ParametricCommands` 静态库和 `ParametricModelingTests` | 已接入会话参数命令和 Python，尚无独立桌面入口或安装包 |
 
 第三方库由使用者预先准备，通过 `CMAKE_PREFIX_PATH` 和标准 `find_package()` 接入，可来自 vcpkg 或其他编译方式，也可分布在不同安装目录。工程只声明所需库、版本和组件，不管理第三方库的编译、安装或发布。
 
@@ -13,13 +13,13 @@
 
 | 入口 | 内容 |
 |---|---|
-| [逆向建模开发指南](ReverseModeling/README.md) | 代码结构、调用流程、数据约定与能力边界 |
-| [参数化建模接入说明](ParametricModeling/README.md) | 参数命令、业务绑定与单独构建 |
-| [共享命令运行时](Shared/README.md) | 依赖方向、命令约束、线程归属和产品接入 |
-| [T 排点云重建与样例](ReverseModeling/README.md#t-排点云重建) | 规则直 T、异形直 T、规则斜 T 的参数、命令与合成点云 |
-| [其他焊件的俯视重建](ReverseModeling/README.md#其他模型俯视焊件) | 底板＋筋板、圆角围板；连接轮廓优先、观测与装配假设、障碍物保留 |
-| [桌面工作台开发约定](ReverseModeling/README.md#桌面工作台) | SARibbon + ADS、窗口标识、布局恢复与 UI 接入边界 |
-| [单元测试程序](tests/README.md) | Google Test 构建、运行与用例选择 |
+| [逆向建模开发指南](ModelingSuiteSrc/ReverseModeling/README.md) | 代码结构、调用流程、数据约定与能力边界 |
+| [参数化建模接入说明](ModelingSuiteSrc/ParametricModeling/README.md) | 参数命令、业务绑定与单独构建 |
+| [共享命令运行时](ModelingSuiteSrc/Shared/README.md) | 依赖方向、命令约束、线程归属和产品接入 |
+| [T 排点云重建与样例](ModelingSuiteSrc/ReverseModeling/README.md#t-排点云重建) | 规则直 T、异形直 T、规则斜 T 的参数、命令与合成点云 |
+| [其他焊件的俯视重建](ModelingSuiteSrc/ReverseModeling/README.md#其他模型俯视焊件) | 底板＋筋板、圆角围板；连接轮廓优先、观测与装配假设、障碍物保留 |
+| [桌面工作台开发约定](ModelingSuiteSrc/ReverseModeling/README.md#桌面工作台) | SARibbon + ADS、窗口标识、布局恢复与 UI 接入边界 |
+| [单元测试程序](ModelingSuiteSrc/tests/README.md) | Google Test 构建、运行与用例选择 |
 | [启动命令使用指南](docs/启动命令使用指南.md) | Git Bash 启动参数、实际路径示例、启动录制与脚本回放 |
 | [命令框架与 Python 使用指南](docs/命令框架与Python使用指南.md) | 命令窗口、help、Python、宏录制、rm_define 和代码生成 |
 | [C++ 编码规范](docs/cpp编码规范.md) | C++、Qt、CMake 与测试维护约定 |
@@ -30,44 +30,52 @@
 
 ```text
 PointCloudReverseModeling/
-├── CMakeLists.txt          # 选择产品、加载共享库和测试
-├── CMakePresets.json       # 全仓库共用的 CMake 预设
-├── cmake/                  # 编译选项、依赖查找、命令生成、部署与打包
-├── envBuild.py             # 构建、测试、启动、清理和打包入口
-├── envBuild.example.ini    # 本机配置模板
-├── pythonProject/          # 构建工具，不随产品分发
-├── commandManager/         # 独立 C++20 命令库、.rmdef 校验器和生成模板
-├── Shared/                 # 跨产品公共实现
-│   └── commandRuntime/     # Python、混合脚本、录制、回显、JSON 转换
-├── ReverseModeling/        # 逆向建模
-│   ├── commandDefinitions/ # 产品声明与模块清单
-│   ├── execCommonds/       # 原有命令描述生成目录
-│   ├── commands/           # 工程状态、命令绑定、任务队列和回放策略
-│   ├── core/               # 逆向数据
-│   ├── geometry/           # 逆向算法
-│   ├── workbench/          # Qt 工作台
-│   └── main.cpp            # 桌面程序入口
-├── ParametricModeling/     # 参数化建模
-│   ├── commandDefinitions/ # 独立声明与模块清单
-│   ├── generated/commands/ # 参数化命令描述
-│   ├── commands/           # 参数表与业务绑定
-│   └── docs/commands/      # 生成的参数化命令帮助
-├── tests/                  # 共享工具测试、各产品的独立测试程序
-└── docs/                   # 使用指南、编码规范和逆向建模命令帮助
+├── ModelingSuiteSrc/           # C++ 源码和 CMake 工程
+│   ├── CMakeLists.txt          # 选择产品、加载共享库和测试
+│   ├── CMakePresets.json       # 全仓库共用的 CMake 预设
+│   ├── cmake/                  # 编译选项、依赖查找、命令生成、部署与打包
+│   ├── commandManager/         # 独立 C++20 命令库、.rmdef 校验器和生成模板
+│   ├── Shared/                 # 跨产品公共实现
+│   │   └── commandRuntime/     # Python、混合脚本、录制、回显、JSON 转换
+│   ├── ReverseModeling/        # 逆向建模
+│   │   ├── commandDefinitions/ # 产品声明与模块清单
+│   │   ├── execCommonds/       # 生成的逆向建模命令描述
+│   │   ├── docs/commands/      # 生成的逆向建模命令帮助
+│   │   ├── commands/           # 工程状态、命令绑定、任务队列和回放策略
+│   │   ├── core/               # 逆向数据
+│   │   ├── geometry/           # 逆向算法
+│   │   ├── workbench/          # Qt 工作台
+│   │   └── main.cpp            # 桌面程序入口
+│   ├── ParametricModeling/     # 参数化建模
+│   │   ├── commandDefinitions/ # 独立声明与模块清单
+│   │   ├── generated/commands/ # 参数化命令描述
+│   │   ├── commands/           # 参数表与业务绑定
+│   │   └── docs/commands/      # 生成的参数化命令帮助
+│   └── tests/
+│       ├── ReverseModelingTests/    # 逆向建模服务、几何和工作台测试
+│       ├── ParametricModelingTests/ # 参数化建模测试
+│       ├── commandManager/          # 命令生成器的 Python 测试
+│       └── python/                  # envBuild 工具测试
+├── envBuild.py                 # 构建、测试、启动、清理和打包入口
+├── envBuild.example.ini        # 本机配置模板
+├── pythonProject/              # 构建工具，不随产品分发
+├── docs/                       # 通用开发与使用指南、编码规范
+├── build/                      # 本机构建目录和生成器环境
+└── output/                     # 编译产物、日志和发布包
 ```
 
 ### 共用代码如何维护
 
-- [RmCommandManager](commandManager/) 只依赖 C++20 标准库。它统一处理命令注册、参数类型与范围、帮助和执行分发。[RmCommandRuntime](Shared/commandRuntime/) 在此基础上提供内建 `rm` 模块和脚本执行。
-- 两个产品各自通过 [CommandGeneration.cmake](cmake/CommandGeneration.cmake) 读取本目录的 `commandDefinitions/modules.json`。逆向建模注册 `cloud`、`model`、`project`、`file`，参数化建模注册 `parameter`。现有的 `model.parametric` 仍属于逆向建模。
-- 新业务先放在对应产品目录。两款产品都需要、接口能独立于产品状态的实现可放进 `Shared/`，通过独立 CMake 目标链接。共享层无需包含任一产品的头文件。
-- 手写 C++ 目录使用同名 `.cmake` 清单，按文件追加到 `RM_SOURCES` 和 `RM_HEARDERS`。命令描述和帮助由生成器维护，修改入口是产品的 `.rmdef` 和模块清单。
+- [RmCommandManager](ModelingSuiteSrc/commandManager/) 只依赖 C++20 标准库。它统一处理命令注册、参数类型与范围、帮助和执行分发。[RmCommandRuntime](ModelingSuiteSrc/Shared/commandRuntime/) 在此基础上提供内建 `rm` 模块和脚本执行。
+- 两个产品各自通过 [CommandGeneration.cmake](ModelingSuiteSrc/cmake/CommandGeneration.cmake) 读取本目录的 `commandDefinitions/modules.json`。逆向建模注册 `cloud`、`model`、`project`、`file`，参数化建模注册 `parameter`。现有的 `model.parametric` 仍属于逆向建模。
+- 新业务先放在对应产品目录。两款产品都需要、接口能独立于产品状态的实现可放进 `ModelingSuiteSrc/Shared/`，通过独立 CMake 目标链接。共享层无需包含任一产品的头文件。
+- 手写 C++ 目录使用同名 `.cmake` 清单，按文件追加到 `RM_SOURCES` 和 `RM_HEARDERS`。每个产品在自己的 `commandDefinitions/` 下维护 `.rmdef` 和 `modules.json`，生成器据此更新 C++ 命令描述和该产品的 `docs/commands/`。可分别查阅[逆向建模命令帮助](ModelingSuiteSrc/ReverseModeling/docs/commands/)和[参数化建模命令帮助](ModelingSuiteSrc/ParametricModeling/docs/commands/)。
 
 ## 构建与运行
 
 ### 选择构建范围
 
-默认开启 `BUILD_REVERSE_MODELING` 和 `BUILD_PARAMETRIC_MODELING`。可以用 `python envBuild.py compile release --target ParametricCommandTests` 只编译参数化测试及其依赖。若机器只准备了参数化所需的 SDK，请按[独立构建说明](ParametricModeling/README.md#独立构建)在单独的构建目录关闭 `BUILD_REVERSE_MODELING`。仅维护逆向建模时可同样设置 `-DBUILD_PARAMETRIC_MODELING=OFF`。
+默认开启 `BUILD_REVERSE_MODELING` 和 `BUILD_PARAMETRIC_MODELING`。可以用 `python envBuild.py compile release --target ParametricModelingTests` 只编译参数化测试及其依赖。若机器只准备了参数化所需的 SDK，请按[独立构建说明](ModelingSuiteSrc/ParametricModeling/README.md#独立构建)在单独的构建目录关闭 `BUILD_REVERSE_MODELING`。仅维护逆向建模时可同样设置 `-DBUILD_PARAMETRIC_MODELING=OFF`。
 
 当前启动、调试、安装和打包命令针对 `ReverseModeler`。下表列出默认构建所需的全部依赖。
 
@@ -90,19 +98,21 @@ PointCloudReverseModeling/
 | CPython / pybind11 | 产品内建 Python；采用 SDK 的 `CPython::Python` 和匹配的自由线程 ABI |
 | Python / Jinja2（仅构建机） | `RmCommandGen` 生成参数描述类与文档，安装方法见命令框架指南 |
 
-所有第三方包由 [Dependencies.cmake](cmake/Dependencies.cmake) 统一查找，系统线程通过 `Threads::Threads` 接入。库可由 vcpkg 或其他方式预先构建；本工程不负责下载或编译第三方库。
+所有第三方包由 [Dependencies.cmake](ModelingSuiteSrc/cmake/Dependencies.cmake) 统一查找，系统线程通过 `Threads::Threads` 接入。库可由 vcpkg 或其他方式预先构建；本工程不负责下载或编译第三方库。
 
-C++ 编译约束统一在 [CompilerOptions.cmake](cmake/CompilerOptions.cmake) 维护，所有项目目标调用 `rm_apply_compiler_options(目标名)`。MSVC 使用 `/W4`、标准一致性模式和标准预处理器，GCC/Clang 使用 `-Wall -Wextra -Wpedantic`；默认 `RM_WARNINGS_AS_ERRORS=ON`，项目告警会阻止编译。诊断时可用 `-DRM_WARNINGS_AS_ERRORS=OFF` 暂时降为普通告警，不应以此代替修复。
+C++ 编译约束统一在 [CompilerOptions.cmake](ModelingSuiteSrc/cmake/CompilerOptions.cmake) 维护，所有项目目标调用 `rm_apply_compiler_options(目标名)`。MSVC 使用 `/W4`、标准一致性模式和标准预处理器，GCC/Clang 使用 `-Wall -Wextra -Wpedantic`；默认 `RM_WARNINGS_AS_ERRORS=ON`，项目告警会阻止编译。诊断时可用 `-DRM_WARNINGS_AS_ERRORS=OFF` 暂时降为普通告警，不应以此代替修复。
 
 vcpkg 等 `find_package()` 导入库的头文件保持 `SYSTEM`，MSVC 通过 `/external:I` 与 `/external:W0` 忽略其内部告警，GCC/Clang 使用 `-isystem`；工程头文件仍正常检查。不要全局禁用告警编号或修改 SDK 来消除告警，工程自身调用过时 API 等问题仍需修正。
 
-根 [CMakePresets.json](CMakePresets.json) 保留通用工具链设置。先执行 `python envBuild.py init`，再在未纳入 Git 的 `envBuild.local.ini` 中填写本机 SDK 的实际安装前缀 `dependencies.prefix_paths`，可每行填写一个前缀；填写安装根目录，而非 `bin` 子目录。工程和 SDK 可以放在各自选择的位置，无需采用固定盘符或目录结构。已有构建时 init 会采用缓存中的 SDK；已有本地配置不覆盖。
+[ModelingSuiteSrc/CMakePresets.json](ModelingSuiteSrc/CMakePresets.json) 保留通用工具链设置。先执行 `python envBuild.py init`，再在未纳入 Git 的 `envBuild.local.ini` 中填写本机 SDK 的实际安装前缀 `dependencies.prefix_paths`，可每行填写一个前缀；填写安装根目录，而非 `bin` 子目录。工程和 SDK 可以放在各自选择的位置，无需采用固定盘符或目录结构。已有构建时 init 会采用缓存中的 SDK；已有本地配置不覆盖。
 
 `envBuild.py` 入口使用 SDK 的 Python 3.15t 和标准库，无需 pip。下文的 `python` 应指向该解释器；也可使用其完整路径。命令代码生成器另需构建机 Jinja2 环境，见[命令框架指南](docs/命令框架与Python使用指南.md#4-构建依赖和生成)。CMake/CPack 从 PATH 或本地配置定位，CDB 仅 `debug` 启动命令需要，填写原生 `cdb.exe` 路径。脚本不下载或编译第三方 SDK。
 
 ### 命令行
 
-在你克隆或解压工程的根目录（包含 `envBuild.py` 和 `CMakeLists.txt`）打开终端，无需进入 `pythonProject`。完整参数、配置文件写法和更多示例见 [envBuild 命令使用指南](docs/envBuild命令使用指南.md)：
+在仓库根目录运行 `envBuild.py`。脚本会从 `ModelingSuiteSrc/` 加载 CMake 工程。完整参数和示例见 [envBuild 命令使用指南](docs/envBuild命令使用指南.md)。
+
+如果沿用迁移前的 `build/vc143-cpp20/`，首次编译时执行 `python envBuild.py compile release --fresh`，让 CMake 按新源码路径重建缓存。
 
 ```powershell
 python envBuild.py -h
@@ -124,11 +134,11 @@ python envBuild.py packageAll release
 | `packageAll [模式]` | 编译主程序、自动部署并打包 |
 | `clean [类别] [模式]` | 默认仅清理编译产物；具体删除与保留范围见 `clean -h` |
 
-模式支持 `release`、`debug`、`release_debug`，初始默认 Release。全部命令支持 `-h/--help`；空命令显示总帮助，输错命令或参数显示相关帮助并返回 2。有副作用的命令支持 `--dry-run`。`compile` 可用 `--target` 选择 `ReverseModeler`、`ReverseServiceTests`、`ParametricCommands` 或 `ParametricCommandTests`，也支持 `--jobs`、`--rebuild`、`--fresh`。更换 SDK 后需显式 `--fresh` 重建缓存。
+模式支持 `release`、`debug`、`release_debug`，初始默认 Release。全部命令支持 `-h/--help`；空命令显示总帮助，输错命令或参数显示相关帮助并返回 2。有副作用的命令支持 `--dry-run`。`compile` 可用 `--target` 选择 `ReverseModeler`、`ReverseModelingTests`、`ParametricCommands` 或 `ParametricModelingTests`，也支持 `--jobs`、`--rebuild`、`--fresh`。更换 SDK 后需显式 `--fresh` 重建缓存。
 
-局部修改后运行 `python envBuild.py test`。想先看选中了哪些测试及原因，可加 `--dry-run`。跨模块改动或发版前建议运行 `python envBuild.py test all`。指定文件或 Git 对照版本的示例见[选择测试范围](tests/README.md#选择测试范围)。
+局部修改后运行 `python envBuild.py test`。想先看选中了哪些测试及原因，可加 `--dry-run`。跨模块改动或发版前建议运行 `python envBuild.py test all`。指定文件或 Git 对照版本的示例见[选择测试范围](ModelingSuiteSrc/tests/README.md#选择测试范围)。
 
-中间文件位于 `build/vc143-cpp20/`，当前 Release 可执行文件位于 `output/vc143-cpp20/release/`。默认全仓输出规则为 `output/<编译器>-cpp<标准>/<构建模式>/`，由 [common.cmake](cmake/common.cmake) 设置。
+中间文件位于 `build/vc143-cpp20/`，当前 Release 可执行文件位于 `output/vc143-cpp20/release/`。默认全仓输出规则为 `output/<编译器>-cpp<标准>/<构建模式>/`，由 [common.cmake](ModelingSuiteSrc/cmake/common.cmake) 设置。
 
 构建、测试和手工验证时留存的日志及配套诊断记录统一放在 `output/log/`，不散放在 `output/` 根目录；日志不提交 Git、不进入发布包。命令默认输出到终端，保存示例见 [命令使用指南](docs/envBuild命令使用指南.md#6-产物在哪怎样交付)。
 
@@ -145,31 +155,35 @@ Windows 未处理异常、C++ `terminate`、Qt Fatal 和 `abort` 尽力生成同
 & './output/vc143-cpp20/release/ReverseModeler.exe' -c help cloud.import
 & './output/vc143-cpp20/release/ReverseModeler.exe' -f 'D:/data/建模.py' aa 'bb cc'
 python envBuild.py prepareRun release
-ctest --preset windows-release
-python -m unittest discover -s tests/python -v
+ctest --test-dir build/vc143-cpp20 -C Release --output-on-failure
+python -m unittest discover -s ModelingSuiteSrc/tests/python -v
 ```
 
 主程序启动支持 `--input_file 点云.pcd`、`--output_dir 输出目录`、`--record_file 录制.py`、`-c 命令 [参数...]`、`-f 脚本.py [参数...]` 和 `-h/--help`。只优先提取这三个指定的全局路径键，再解析 `-c/-f`；`--spacing` 等业务参数保留。指定输出目录后，顶部“导出并退出”将完整模型交付为 `reserveModel.step` 和两字段 `result.json`，成功提交才退出；普通导出和关闭不标记成功。`-h/--help` 在终端打印用法后直接退出，不打开 GUI；`--record_file` 最先开始录制，已有文件直接覆盖并打印日志；启动路径会转换为命令写入脚本。`project.export_and_exit` 交付后保存录制并退出；其他 `-c/-f` 执行完保持工作台打开，脚本通过 `sys.argv[1:]` 读取参数。更多示例见[启动参数说明](docs/命令框架与Python使用指南.md#启动时执行命令或脚本)。
 
-Google Test 的用例筛选见 [测试程序说明](tests/README.md)。测试目标也会部署自身运行库。
+两款产品各有一个测试程序，构建时会部署各自的运行库。按产品标签或 Google Test 套件筛选的命令见[测试程序说明](ModelingSuiteSrc/tests/README.md#按产品或套件运行)。
 
 ZIP 和 SHA256 校验文件位于 `output/packages/`。发布包仅收集安装规则指定的主程序和运行环境，不包含测试程序、用户点云/模型和旧 EXE。解压后运行 `ReverseModeler/bin/ReverseModeler.exe`；Debug 包仅用于内部开发，包含主程序 PDB。
 
-也可直接调用 CMake，命令生成仍使用带 Jinja2 的构建机 Python。
+也可在仓库根目录直接调用 CMake。`-S` 指定 C++ 源码目录，命令生成仍使用带 Jinja2 的构建机 Python。
 
 ```powershell
-cmake --preset vc143-cpp20 -DCMAKE_PREFIX_PATH="<SDK 安装前缀>"
-cmake --build --preset windows-release
+cmake -S ModelingSuiteSrc --preset vc143-cpp20 -DCMAKE_PREFIX_PATH="<SDK 安装前缀>"
+cmake --build build/vc143-cpp20 --config Release
 cmake --build build/vc143-cpp20 --config Release --target prepare_runtime
 cmake --install build/vc143-cpp20 --config Release --prefix output/install/release
 cpack --config build/vc143-cpp20/CPackConfig.cmake -C Release -G ZIP -B output/package-staging/manual-release
 ```
 
-`cmake --install` 和直接 `cpack` 均不编译；已有主程序和匹配 SDK 必须可用。完整部署规则见 [Runtime.cmake](cmake/Runtime.cmake)，安装/打包规则见 [Packaging.cmake](cmake/Packaging.cmake)。
+`cmake --install` 和直接 `cpack` 均不编译；已有主程序和匹配 SDK 必须可用。完整部署规则见 [Runtime.cmake](ModelingSuiteSrc/cmake/Runtime.cmake)，安装/打包规则见 [Packaging.cmake](ModelingSuiteSrc/cmake/Packaging.cmake)。
+
+### VS Code
+
+在仓库根目录打开工作区时，将 CMake Tools 的 `cmake.sourceDirectory` 设为 `${workspaceFolder}/ModelingSuiteSrc`。原有的 `build/` 和 `output/` 仍位于工作区根目录。
 
 ### Qt Creator
 
-打开仓库根目录的 `CMakeLists.txt`，选择 `Windows / Qt desktop + Google Test / MSVC v143 / C++20` 预设，并在运行配置中选择 `ReverseModeler`、`ReverseServiceTests` 或 `ParametricCommandTests`。桌面程序使用默认本机部署配置；若部署步骤选中了 Application Manager，应在 **Deploy Settings** 中切换为默认部署或停用其安装步骤。
+打开 [ModelingSuiteSrc/CMakeLists.txt](ModelingSuiteSrc/CMakeLists.txt)，选择 `Windows / Qt desktop + Google Test / MSVC v143 / C++20` 预设，并在运行配置中选择 `ReverseModeler`、`ReverseModelingTests` 或 `ParametricModelingTests`。桌面程序使用默认本机部署配置；若部署步骤选中了 Application Manager，应在 **Deploy Settings** 中切换为默认部署或停用其安装步骤。
 
 在 Qt Creator 的 **CMake → Initial Configuration（初始配置）** 中填写本机 SDK 的 `CMAKE_PREFIX_PATH`；自动生成的预设 Kit 若没有关联 Qt 版本，不要保留未展开的 `%{Qt:QT_INSTALL_PREFIX}`。Qt Creator 不读取 `envBuild.local.ini`，这里须填写同一 SDK 安装前缀。首次链接及默认增量构建均会检查部署；只构建主目标且未重新链接时，可构建 `prepare_runtime` 补齐运行文件。VS 多配置目录共用缓存，`--fresh` 会重新配置 Debug/Release 的共同构建信息。
 
@@ -189,7 +203,7 @@ cpack --config build/vc143-cpp20/CPackConfig.cmake -C Release -G ZIP -B output/p
 
 当前模板提供 **H型钢 / H型钢（默认）**（含筋板）、**T排 / T排（默认）** 和 **其他模型 / 俯视焊件**，桌面重建固定使用点云板件识别，不设建模方式选择或手动参数建模入口。H 型钢重建参数包括端部突出容差、识别腹板孔和忽略小孔半径。三个模板都提供“生成障碍物”选项，默认勾选。采样/噪声/轮廓容差自动估计；不显示未接入的基础/高级识别参数、文件/点数信息、识别表格及模型摘要；板件厚度与依据可在模型树和属性面板查看。重建不自动镜像；需要补建另一侧时使用“模型调整 → 全部镜像补全”。STEP 导出可用；含识别孔或拟合轮廓的模型不套用矩形板件偏差公式。基准面支持三点/特征面设置、预览确认、正视以及点云剖视（偏移、反向）；命令可录制回放。移动、旋转支持实体变换及原位置预览。圆角/倒角按等厚板件的平面轮廓处理，板厚不变，支持跨部件多边、回车或按钮统一预览和应用，整批失败保持原模型；添加孔支持圆形/三角形过焊孔及圆形/矩形底边孔，具备底边选择、异步预览、应用和命令录制。模型调整中的“修改板厚”支持选中一个或多个等厚实体板件，读取实际板厚，保持中面并向两侧等量增减；回车或“预览”只看效果，“应用”才修改实体。同一板件连续改厚沿用初始厚度方向和中面，即使板厚超过板宽，仍可沿原方向调回。修改后的板厚同步显示在模型树、属性及标签中，并支持撤销、重做、命令录制和 STEP 导出。“外扩板件轮廓”支持多个等厚板件在板面内等距外扩，保持板厚和封闭内孔，提供预览、对比原模型和应用；命令为 `model.expand_contour`。
 
-在“可选：体”模式选中一个模型后右键，延长/截取/合并/分割到板只需再点选一个目标板，立即执行；框选切割端部在松开鼠标时执行；修复单个或全部板件孔洞点击即执行。这些操作不打开操作面板，不需要填写数值、预览或点击应用。菜单悬停显示操作前后示意图及文字说明，多选时单件操作禁用；修复全部不依赖当前选择。支持 Ctrl+Z 撤销、重做和命令录制。批量过焊孔使用参数面板完成底边选择、预览和应用。具体用法与适用边界见 [板件编辑说明](ReverseModeling/README.md#右键板件编辑)。
+在“可选：体”模式选中一个模型后右键，延长/截取/合并/分割到板只需再点选一个目标板，立即执行；框选切割端部在松开鼠标时执行；修复单个或全部板件孔洞点击即执行。这些操作不打开操作面板，不需要填写数值、预览或点击应用。菜单悬停显示操作前后示意图及文字说明，多选时单件操作禁用；修复全部不依赖当前选择。支持 Ctrl+Z 撤销、重做和命令录制。批量过焊孔使用参数面板完成底边选择、预览和应用。具体用法与适用边界见 [板件编辑说明](ModelingSuiteSrc/ReverseModeling/README.md#右键板件编辑)。
 
 视图工具条中“点云”和“实体”的主按钮控制显隐，箭头展开显示模式菜单；未接入的模式保持禁用。“停止重建”只取消当前重建任务，导入、导出及偏差计算通过状态栏的“取消任务”取消。窗口显隐通过顶部功能区的“窗口”菜单管理。
 
@@ -217,11 +231,11 @@ cpack --config build/vc143-cpp20/CPackConfig.cmake -C Release -G ZIP -B output/p
 
 “撤销 / 重做 / 重置”共用最多 10 步工程历史，覆盖点云编辑、模型重建、部件删除及已确认基准面。重置恢复最近一次导入状态，并可撤销此次重置；新导入建立新历史边界。对应命令为 `project.undo`、`project.redo`、`project.reset`，录制时逐条追加，中途开始录制自动补写当前会话前序操作，保留可回放的撤销/重做分支。详细规则见[命令使用指南](docs/命令框架与Python使用指南.md#撤销重做重置与录制)。
 
-当前识别面向俯视线扫的单侧、近似正交 H 型钢：两翼板及筋板独立估计板厚和高度，低于翼板的筋板也参与识别；短筋板与同站位的可见断带不统一拉满。连续可见顶边按自动容差拟合直线/圆弧；俯视可见的腹板圆孔及长圆孔支持自动识别和半径过滤，筋板上方可见的四分之一圆缺口保留；下方遮挡缺口和背面连接不凭先验补造。具体证据与边界见[俯视线扫优化说明](ReverseModeling/README.md#俯视线扫-h-型钢识别)。STEP 可同时包含已识别板件实体和未确定厚度的独立观测面，导出会分别核对数量。
+当前识别面向俯视线扫的单侧、近似正交 H 型钢：两翼板及筋板独立估计板厚和高度，低于翼板的筋板也参与识别；短筋板与同站位的可见断带不统一拉满。连续可见顶边按自动容差拟合直线/圆弧；俯视可见的腹板圆孔及长圆孔支持自动识别和半径过滤，筋板上方可见的四分之一圆缺口保留；下方遮挡缺口和背面连接不凭先验补造。具体证据与边界见[俯视线扫优化说明](ModelingSuiteSrc/ReverseModeling/README.md#俯视线扫-h-型钢识别)。STEP 可同时包含已识别板件实体和未确定厚度的独立观测面，导出会分别核对数量。
 
 运行环境需要匹配的 `SARibbonBar.dll`、`qtadvanceddocking-qt6.dll`；默认 SDK 的 Qt 为 6.11.2，不能混用参考平台的 Qt 6.8.4 DLL。快捷键：`Ctrl+O` 打开点云或模型、`Ctrl+P` 重建参数、`Ctrl+Shift+E` 导出 STEP、`F` 适合视图。
 
-窗口生命周期、主题资源和后续功能接入约定见[桌面工作台开发说明](ReverseModeling/README.md#桌面工作台)。
+窗口生命周期、主题资源和后续功能接入约定见[桌面工作台开发说明](ModelingSuiteSrc/ReverseModeling/README.md#桌面工作台)。
 
 ### 全部镜像补全
 

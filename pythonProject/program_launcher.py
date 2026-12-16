@@ -16,7 +16,7 @@ def launch(env: Environment, mode: str, dry_run: bool = False) -> int:
     command = [str(executable)]
     if mode == "debug":
         command = [str(env.tool("cdb")), "-g", "-G", "-lines", "-y", str(executable.parent),
-                   "-srcpath", str(env.root), str(executable)]
+                   "-srcpath", str(env.source_dir), str(executable)]
         if not executable.with_suffix(".pdb").is_file():
             print("提示：缺少主程序 PDB，源码调试信息可能受限。")
     print(subprocess.list2cmdline(command))

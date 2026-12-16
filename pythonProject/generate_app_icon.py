@@ -10,7 +10,7 @@ import tempfile
 
 ICON_SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)
 ASSET_DIRECTORY = (
-    Path(__file__).resolve().parents[1] / "ReverseModeling/workbench/resources/app"
+    Path(__file__).resolve().parents[1] / "ModelingSuiteSrc/ReverseModeling/workbench/resources/app"
 )
 
 

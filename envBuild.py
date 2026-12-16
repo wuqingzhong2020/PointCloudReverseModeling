@@ -9,7 +9,7 @@ from pythonProject.cli_help import CONFIG_CLEAN_KINDS, SHARED_CLEAN_KINDS, HelpP
 from pythonProject.environment import BuildError, Environment, initialize, show_info
 
 MODES = ("release", "debug", "release_debug")
-COMPILE_TARGETS = ("ReverseModeler", "ReverseServiceTests", "ParametricCommands", "ParametricCommandTests")
+COMPILE_TARGETS = ("ReverseModeler", "ReverseModelingTests", "ParametricCommands", "ParametricModelingTests")
 DESCRIPTIONS = {
     "info": "只读显示环境、配置、工具和产物状态",
     "init": "创建缺失的本地配置并检查环境，不编译",
@@ -33,12 +33,12 @@ EXAMPLES = {
               "clean out_3rd release_debug", "clean build --dry-run", "clean package",
               "clean all --dry-run"),
     "compile": ("compile release", "compile debug --target ReverseModeler --jobs 8",
-                "compile release --target ReverseServiceTests",
+                "compile release --target ReverseModelingTests",
                 "compile release --target ParametricCommands",
-                "compile release --target ParametricCommandTests", "compile release_debug",
+                "compile release --target ParametricModelingTests", "compile release_debug",
                 "compile release --rebuild", "compile release --fresh --dry-run"),
     "test": ("test", "test related --dry-run", "test related --base HEAD~1",
-             "test --files ReverseModeling/geometry/PlateThickness.cpp",
+             "test --files ModelingSuiteSrc/ReverseModeling/geometry/PlateThickness.cpp",
              "test all --mode release --jobs 4", "test all --no-build"),
     "prepareRun": ("prepareRun release", "prepareRun debug --dry-run", "prepareRun release_debug"),
     "package": ("package release", "package debug", "package release_debug --dry-run"),

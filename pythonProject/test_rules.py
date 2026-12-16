@@ -1,21 +1,25 @@
-"""相关测试选择规则。每行左侧是仓库相对路径模式，右侧是 CTest 中的套件名，空格分隔。"""
+"""相关测试规则。左侧为源码根相对路径（构建工具相对仓库根），右侧为 CTest 套件名。"""
 
 FILE_RULES: dict[str, str] = {
     # 构建工具、两款产品及其共享库
     "envBuild.py envBuild.example.ini pythonProject/* tests/python/*": "EnvBuildUnitTests",
     "tests/commandManager/test_generator.py": "CommandGeneratorUnitTests",
-    "tests/dock_workspace_tests.cpp": "WorkbenchDockTests",
-    "tests/parametric_commands_tests.cpp ParametricModeling/*": "ParametricCommandTests",
-    "tests/application_log_probe.cpp": "ApplicationLog",
-    "Shared/*": "PythonCommands MixedScripts CommandScripts CommandFeedback CommandMacros ParametricCommandTests",
+    "tests/ParametricModelingTests/* ParametricModeling/*": "ParametricModelingTests",
+    "tests/ReverseModelingTests/application_log_probe.cpp": "ApplicationLog",
+    "tests/ReverseModelingTests/TestApplication.*":
+        "DockWorkspaceTest ReconstructionPanelTest PointModelingUi ThicknessLabelEditor",
+    "Shared/*": "PythonCommands MixedScripts CommandScripts CommandFeedback CommandMacros ParametricModelingTests",
     "commandManager/generator/* commandManager/templates/* cmake/CommandGeneration.cmake":
-        "CommandGeneratorUnitTests CommandGeneration CommandHelp ParametricCommandTests",
+        "CommandGeneratorUnitTests CommandGeneration CommandHelp ParametricModelingTests",
     "commandManager/include/* commandManager/src/* commandManager/*.cmake commandManager/CMakeLists.txt":
-        "CommandParsing CommandValidation CommandHelp CommandRegistration CommandExecution ParametricCommandTests",
+        "CommandParsing CommandValidation CommandHelp CommandRegistration CommandExecution ParametricModelingTests",
     "CMakeLists.txt CMakePresets.json cmake/* tests/CMakeLists.txt tests/tests.cmake":
-        "EnvBuildUnitTests CommandGeneratorUnitTests CommandService Geometry WorkbenchDockTests ParametricCommandTests",
+        "EnvBuildUnitTests CommandGeneratorUnitTests CommandService Geometry DockWorkspaceTest "
+        "ReconstructionPanelTest ParametricModelingTests",
     "ReverseModeling/main.cpp": "StartupExecution StartupArguments",
-    "ReverseModeling/*.cmake ReverseModeling/CMakeLists.txt": "CommandService Geometry WorkbenchDockTests",
+    "ReverseModeling/*.cmake ReverseModeling/CMakeLists.txt "
+    "tests/ReverseModelingTests/*.cmake tests/ReverseModelingTests/CMakeLists.txt":
+        "CommandService Geometry DockWorkspaceTest ReconstructionPanelTest",
     "ReverseModeling/examples/*tbar*": "TBarRecognition",
     "ReverseModeling/examples/*structural_steel*": "StructuralSteel",
     "ReverseModeling/examples/*other_weldment*": "OtherModelRecognition",
@@ -79,10 +83,15 @@ FILE_RULES: dict[str, str] = {
     "ReverseModeling/geometry/PlateRepair.* ReverseModeling/geometry/assembly/*.cpp ReverseModeling/geometry/assembly/*.h":
         "PlateEditing PlateEditingSamples",
     # 工作台、视口与交互
-    "ReverseModeling/workbench/Workbench* ReverseModeling/workbench/DockWorkspace.* ReverseModeling/workbench/resources/*": "WorkbenchDockTests",
-    "ReverseModeling/workbench/WorkbenchPanels.*": "PlateRecognition TBarRecognition OtherModelRecognition ObstacleReconstruction",
-    "ReverseModeling/workbench/RibbonBuilder.* ReverseModeling/workbench/EditorActionPolicy.*": "EditorActionPolicy WorkbenchDockTests",
-    "ReverseModeling/workbench/MainWindow*": "EditorActionPolicy WorkbenchDockTests UiCommandEcho UiOperationFeedback",
+    "ReverseModeling/workbench/DockWorkspace.*": "DockWorkspaceTest",
+    "ReverseModeling/workbench/WorkbenchAction* ReverseModeling/workbench/WorkbenchTheme.* "
+    "ReverseModeling/workbench/resources/*": "DockWorkspaceTest ReconstructionPanelTest",
+    "ReverseModeling/workbench/WorkbenchPanels.*":
+        "ReconstructionPanelTest PlateRecognition TBarRecognition OtherModelRecognition ObstacleReconstruction",
+    "ReverseModeling/workbench/RibbonBuilder.* ReverseModeling/workbench/EditorActionPolicy.*":
+        "EditorActionPolicy DockWorkspaceTest",
+    "ReverseModeling/workbench/MainWindow*":
+        "EditorActionPolicy DockWorkspaceTest ReconstructionPanelTest UiCommandEcho UiOperationFeedback",
     "ReverseModeling/workbench/RecentFilesMenu.*": "CloudImportCommands StartupExecution",
     "ReverseModeling/workbench/UiConversions.h": "ModelDisplay PointCloudDisplay UiCommandEcho",
     "ReverseModeling/workbench/*Console*": "UnifiedConsole PythonConsole CommandTranscript CommandFeedback",

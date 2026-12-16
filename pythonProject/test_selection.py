@@ -4,7 +4,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 import re
 
-from .environment import BuildError
+from .environment import SOURCE_DIR, BuildError
 from .test_rules import COMMAND_RULES, FILE_RULES
 
 
@@ -19,17 +19,19 @@ def explicit_files(root: Path, paths: list[str]) -> dict[str, str]:
     return result
 
 
-def _file_suites(root: Path, name: str, changes: str) -> set[str]:
+def _file_suites(root: Path, path: str, changes: str) -> set[str]:
+    # 规则相对源码根匹配，读取文件及打印选择理由时仍使用实际仓库路径。
+    name = path.removeprefix(f"{SOURCE_DIR}/")
     if name == "tests/CMakeLists.txt" and changes:
         # 仅调整独立测试的注册时，不扩大到所有测试程序。
         registrations = {
-            "WorkbenchDockTests": "WorkbenchDockTests", "ParametricCommandTests": "ParametricCommandTests",
+            "ParametricModelingTests": "ParametricModelingTests",
             "test_*.py": "EnvBuildUnitTests", "test_envbuild.py": "EnvBuildUnitTests",
             "EnvBuildUnitTests": "EnvBuildUnitTests", "test_generator.py": "CommandGeneratorUnitTests",
             "CommandGeneratorUnitTests": "CommandGeneratorUnitTests",
         }
         selected = {suite for token, suite in registrations.items() if token in changes}
-        if selected and "ReverseServiceTests" not in changes:
+        if selected and "ReverseModelingTests" not in changes:
             return selected
 
     selected = set()
@@ -37,7 +39,7 @@ def _file_suites(root: Path, name: str, changes: str) -> set[str]:
         if any(fnmatchcase(name, pattern) for pattern in patterns.split()):
             selected.update(suites.split())
     if name.startswith("tests/") and name.endswith(".cpp") and not selected:
-        source = root / name
+        source = root / path
         if source.is_file():
             return set(re.findall(r"(?m)^\s*TEST(?:_F|_P)?\s*\(\s*(\w+)",
                                   source.read_text(encoding="utf-8-sig")))
@@ -52,8 +54,8 @@ def _file_suites(root: Path, name: str, changes: str) -> set[str]:
         elif "/file" in name:
             selected.add("FileExchange")
         if generated:
-            path = Path(name)
-            changes = f"{path.parent.name}.{path.stem.removesuffix('Command')}"
+            command = Path(name)
+            changes = f"{command.parent.name}.{command.stem.removesuffix('Command')}"
     if changes and name.startswith("ReverseModeling/"):
         text = changes.lower().replace("_", "").replace("-", "")
         topics = {suite for pattern, suites in COMMAND_RULES.items()

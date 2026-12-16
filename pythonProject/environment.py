@@ -9,6 +9,9 @@ import shutil
 import subprocess
 
 
+SOURCE_DIR = "ModelingSuiteSrc"
+
+
 class BuildError(RuntimeError):
     """可直接向命令行用户显示的操作错误。"""
 
@@ -42,7 +45,8 @@ def checked_path(path: Path, boundary: Path) -> Path:
 
 def resolve_preset(root: Path, name: str) -> dict:
     """读取工程预设及继承字段，不另写一套输出目录约定。"""
-    data = json.loads((root / "CMakePresets.json").read_text(encoding="utf-8-sig"))
+    source = root / SOURCE_DIR
+    data = json.loads((source / "CMakePresets.json").read_text(encoding="utf-8-sig"))
     presets = {p["name"]: p for p in data["configurePresets"]}
 
     def visit(key: str, seen: set[str]) -> dict:
@@ -59,7 +63,7 @@ def resolve_preset(root: Path, name: str) -> dict:
 
     result = visit(name, set())
     binary = result.get("binaryDir", "")
-    binary = binary.replace("${sourceDir}", root.as_posix()).replace("${presetName}", name)
+    binary = binary.replace("${sourceDir}", source.as_posix()).replace("${presetName}", name)
     if not binary or "$" in binary:
         raise BuildError("预设 binaryDir 必须能由 sourceDir/presetName 解析")
     result["binaryDir"] = checked_path(Path(binary), root / "build")
@@ -74,6 +78,11 @@ class Environment:
     preset_name: str
     build_dir: Path
     prefixes: tuple[str, ...]
+
+    @property
+    def source_dir(self) -> Path:
+        """CMake 源码目录。配置、构建缓存和输出仍以仓库根目录为基准。"""
+        return self.root / SOURCE_DIR
 
     @classmethod
     def read(cls, root: Path) -> "Environment":
@@ -145,7 +154,7 @@ class Environment:
         if not path.is_file():
             raise BuildError(f"缺少构建信息，请先 compile {mode}：{path}")
         result = json.loads(path.read_text(encoding="utf-8"))
-        if Path(result["source"]).resolve() != self.root or result["configuration"] != mode.title():
+        if Path(result["source"]).resolve() != self.source_dir or result["configuration"] != mode.title():
             raise BuildError(f"构建信息不属于当前工程或配置：{path}")
         checked_path(Path(result["executable"]), self.root / "output")
         checked_path(Path(result["deploy_script"]), self.build_dir)
@@ -180,7 +189,7 @@ def initialize(root: Path, dry_run: bool = False) -> int:
 def show_info(root: Path) -> int:
     """只读报告当前配置；缺失工具单独标识，不自动修复。"""
     env = Environment.read(root)
-    print(f"工程：{root}\n预设：{env.preset_name}\n构建目录：{env.build_dir}")
+    print(f"工程：{root}\n源码目录：{env.source_dir}\n预设：{env.preset_name}\n构建目录：{env.build_dir}")
     print("SDK 前缀：" + (";".join(env.prefixes) or "未配置"))
     cache = read_cache(env.build_dir / "CMakeCache.txt")
     print("缓存 SDK：" + cache.get("CMAKE_PREFIX_PATH", "尚未配置"))
