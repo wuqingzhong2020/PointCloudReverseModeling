@@ -13,6 +13,7 @@
 #include <QShortcut>
 #include <QVBoxLayout>
 
+#include "core/PlateIds.h"
 #include "geometry/Geometry.h"
 #include "workbench/PlateAdjustmentTool.h"
 #include "workbench/DockWorkspace.h"
@@ -52,6 +53,7 @@ PlateAdjustmentTool::PlateAdjustmentTool(CommandService &service, OccViewport &v
     form->setRowVisible(m_size, kind != PlateAdjustmentKind::Mirror);
     connect(m_plane, &QComboBox::currentIndexChanged, this, [this] {
         if (m_loading) return;
+        m_planeChosen = true;
         invalidate();
         m_request.planePartId = m_plane->currentData().toString().toStdString();
     });
@@ -135,14 +137,16 @@ void PlateAdjustmentTool::begin()
     {
         const QScopedValueRollback<bool> loading(m_loading, true);
         const auto previous = m_plane->currentData();
+        m_planeChosen = false;
         m_plane->clear();
         m_plane->addItem(QStringLiteral("请选择底板（腹板）"), QString{});
         for (const auto &id : project.model->partIds)
         {
             const auto name = QString::fromStdString(id);
-            m_plane->addItem(id == "web" ? QStringLiteral("底板（腹板） · web") : name, name);
+            m_plane->addItem(hBeamLocalId(id) == "web" ? QStringLiteral("底板（腹板） · %1").arg(name) : name,
+                             name);
         }
-        int index = m_plane->findData(previous);
+        int index = hBeamPrefix(previous.toString().toStdString()).empty() ? m_plane->findData(previous) : 0;
         if (index <= 0) index = m_plane->findData(QStringLiteral("web"));
         m_plane->setCurrentIndex(std::max(0, index));
         m_request.planePartId = m_plane->currentData().toString().toStdString();
@@ -188,6 +192,21 @@ void PlateAdjustmentTool::selectionChanged(const std::vector<ModelSelection> &se
     updateSelectionText();
     if (m_kind == PlateAdjustmentKind::Mirror)
     {
+        // 同一焊件内的选择自动匹配腹板。跨件选择不能沿用上个焊件的镜像面。
+        if (!m_planeChosen && !m_request.partIds.empty())
+        {
+            const auto prefix = hBeamPrefix(m_request.partIds.front());
+            if (!prefix.empty() || !hBeamPrefix(m_request.planePartId).empty())
+            {
+                const bool sameBeam = !prefix.empty() &&
+                    std::all_of(m_request.partIds.begin(), m_request.partIds.end(),
+                                [prefix](const auto &id) { return hBeamPrefix(id) == prefix; });
+                const auto web = sameBeam ? QString::fromStdString(std::string(prefix) + "web") : QString{};
+                const QScopedValueRollback<bool> loading(m_loading, true);
+                m_plane->setCurrentIndex(std::max(0, m_plane->findData(web)));
+                m_request.planePartId = m_plane->currentData().toString().toStdString();
+            }
+        }
         setInputsEnabled(true);
         if (onChanged) onChanged();
         return;

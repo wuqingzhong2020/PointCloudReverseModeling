@@ -15,8 +15,9 @@
 
 #include <Eigen/Dense>
 
-#include "geometry/Geometry.h"
+#include "geometry/PlateRecognition.h"
 #include "geometry/ScanProfile.h"
+#include "geometry/ObservedWebEnds.h"
 #include "geometry/ObservedWebHoles.h"
 
 namespace reverse
@@ -115,7 +116,7 @@ BeamFrame refineFrame(const CloudData &cloud, const BeamEstimate &estimate, std:
         right += row * point.y();
         ++count;
     }
-    if (count < 100 || !matrix.fullPivLu().isInvertible())
+    if (count < detail::minimumWebPoints || !matrix.fullPivLu().isInvertible())
     {
         throw GeometryError("insufficient_evidence", "点云不足以确定底板观测面。");
     }
@@ -255,7 +256,7 @@ std::optional<Strip> measureStrip(const std::vector<Point> &points, int along, i
     std::vector<double> widths, centers;
     for (const auto &slice : slices)
     {
-        if (slice.size() < 20)
+        if (slice.size() < detail::minimumSectionPoints)
         {
             continue;
         }
@@ -264,7 +265,7 @@ std::optional<Strip> measureStrip(const std::vector<Point> &points, int along, i
         widths.push_back(high - low);
         centers.push_back((high + low) / 2.0);
     }
-    if (widths.size() < static_cast<std::size_t>(sections * 0.6))
+    if (widths.size() < detail::minimumStripSections(sections))
     {
         return {};
     }
@@ -297,6 +298,7 @@ void applyVisibleProfile(RecognizedPlate &plate, const std::vector<Point> &point
     const double low[] = {plate.minimumMm.x, plate.minimumMm.y, plate.minimumMm.z};
     const double high[] = {plate.maximumMm.x, plate.maximumMm.y, plate.maximumMm.z};
     const double length = high[along] - low[along];
+    if (length <= 0) return;
     const double sampleStep = std::sqrt(length * *plate.thicknessMm / std::max<std::size_t>(1, points.size()));
     const int sections = std::clamp(static_cast<int>(length / std::max({tolerance * 2, sampleStep * 2, 0.5})), 8, 128);
     std::vector<std::vector<Point>> slices(sections);
@@ -386,13 +388,33 @@ void addRibs(PlateRecognition &result, std::vector<Point> points, double base, d
         start = end;
     }
 }
+
+// 台架的几条平行棱也可形成稳定顶边。独立焊件还需要在两翼板内侧之间
+// 观测到铺开的腹板，允许孔洞、筋板遮挡和局部缺测。
+bool hasWebCoverage(const RecognizedPlate &web, const std::vector<Point> &points)
+{
+    const double length = web.maximumMm.x - web.minimumMm.x;
+    const double width = web.maximumMm.z - web.minimumMm.z;
+    if (points.size() < detail::minimumWebPoints || length <= 0 || width <= 0) return false;
+    constexpr int along = 12, across = 8;
+    std::array<bool, along * across> covered{};
+    for (const auto &p : points)
+    {
+        if (p.x() < web.minimumMm.x || p.x() > web.maximumMm.x) continue;
+        const int x = std::clamp(int((p.x() - web.minimumMm.x) * along / length), 0, along - 1);
+        const int z = std::clamp(int((p.z() - web.minimumMm.z) * across / width), 0, across - 1);
+        covered[x * across + z] = true;
+    }
+    return std::count(covered.begin(), covered.end(), true) >= 0.6 * covered.size();
+}
 } // namespace
 
-PlateRecognition recognizePlates(const CloudData &cloud, const BeamEstimate &estimate, std::stop_token stop,
-                                 const ProgressCallback &progress)
+PlateRecognition detail::recognizeSingleHBeam(const CloudData &cloud, const BeamEstimate &estimate,
+                                              FlangeFit fit, std::stop_token stop,
+                                              const ProgressCallback &progress)
 {
     checkpoint(stop, progress, 0.0, "从点云精修底部观测面方向");
-    if (cloud.points.size() < 100)
+    if (cloud.points.size() < minimumWebPoints)
     {
         throw GeometryError("insufficient_evidence", "板件识别至少需要 100 个有效点。");
     }
@@ -403,6 +425,8 @@ PlateRecognition recognizePlates(const CloudData &cloud, const BeamEstimate &est
     const double upper = coordinate(points, 1, 0.99);
     const double x0 = coordinate(points, 0, 0.001), x1 = coordinate(points, 0, 0.999);
     const double z0 = coordinate(points, 2, 0.001), z1 = coordinate(points, 2, 0.999);
+    if (x1 <= x0 || z1 <= z0)
+        throw GeometryError("insufficient_evidence", "腹板观测范围不足，无法分辨纵向顶边。");
     const double baseBand = std::max(1.0, (upper - base) * 0.08);
     const auto baseSupport = std::count_if(points.begin(), points.end(),
                                            [&](const auto &point) { return std::abs(point.y() - base) <= baseBand; });
@@ -445,17 +469,30 @@ PlateRecognition recognizePlates(const CloudData &cloud, const BeamEstimate &est
             right.push_back(point);
         }
     }
-    // 翼板各自选取上沿，允许两侧高度不同；筋板保留全部高于腹板噪声带的点。
+    // 短梁的翼板在筋板处可能局部加高，直接取整条的高分位会把正常高度的长段滤掉。
+    // 按测厚截面等权估计典型上沿，保留加高处的点供后续拟合真实轮廓。
+    constexpr int sections = flangeSections;
     const auto filterFlange = [&](std::vector<Point> &strip)
     {
         if (strip.empty()) return;
-        const double topHeight = coordinate(strip, 1, 0.9);
-        std::erase_if(strip, [&](const auto &p) { return p.y() < topHeight - std::max(minimumRise, (topHeight - base) * 0.35); });
+        std::array<std::vector<double>, sections> heights;
+        for (const auto &p : strip)
+        {
+            const int index = std::clamp(static_cast<int>((p.x() - x0) / (x1 - x0) * sections), 0, sections - 1);
+            heights[index].push_back(p.y());
+        }
+        std::vector<double> tops;
+        for (auto &slice : heights)
+            if (slice.size() >= minimumSectionPoints) tops.push_back(quantile(std::move(slice), 0.9));
+        if (tops.empty()) return;
+        const double height = quantile(std::move(tops), 0.5);
+        const double threshold = height - std::max(minimumRise, (height - base) * 0.35);
+        std::erase_if(strip, [&](const auto &p) { return p.y() < threshold; });
     };
     filterFlange(left);
     filterFlange(right);
-    auto first = measureStrip(left, 0, 2, x0, x1, 48);
-    auto second = measureStrip(right, 0, 2, x0, x1, 48);
+    auto first = measureStrip(left, 0, 2, x0, x1, sections);
+    auto second = measureStrip(right, 0, 2, x0, x1, sections);
     if (!first || !second)
     {
         // 外部背景不一定在最低高度；从高于腹板的长条峰寻找两个稳定翼板，不直接删除最低平面。
@@ -483,7 +520,7 @@ PlateRecognition recognizePlates(const CloudData &cloud, const BeamEstimate &est
             for (const auto &p : top)
                 if (std::abs(p.z() - center) < radius) stripPoints.push_back(p);
             filterFlange(stripPoints);
-            if (const auto strip = measureStrip(stripPoints, 0, 2, x0, x1, 48))
+            if (const auto strip = measureStrip(stripPoints, 0, 2, x0, x1, sections))
             {
                 if (std::any_of(accepted.begin(), accepted.end(), [&](const auto &v) {
                     return std::abs(v.first.center - strip->center) < 4 * std::max(v.first.thickness, strip->thickness); })) continue;
@@ -520,11 +557,20 @@ PlateRecognition recognizePlates(const CloudData &cloud, const BeamEstimate &est
     std::vector<Point> webSupport;
     for (const auto &p : points)
         if (p.z() >= inside0 && p.z() <= inside1 && std::abs(p.y() - base) <= baseBand) webSupport.push_back(p);
-    if (webSupport.size() >= 100)
+    if (webSupport.size() >= minimumWebPoints)
     {
         bottom.minimumMm.x = coordinate(webSupport, 0, 0.001);
         bottom.maximumMm.x = coordinate(webSupport, 0, 0.999);
         bottom.supportPoints = webSupport.size();
+    }
+    if (fit != FlangeFit::SingleBeam && !hasWebCoverage(bottom, webSupport))
+        throw GeometryError("insufficient_evidence", "两翼板之间缺少连续腹板支持，无法确认独立焊件。");
+    if (fit == FlangeFit::OtherWeldment)
+    {
+        // 普通底板内部的平行立板不属于翼板，不能丢掉它们以外的真实底板区域。
+        const double margin = std::max(2 * result.scanSpacingMm, result.contourToleranceMm);
+        if (inside0 - first->thickness > z0 + margin || inside1 + second->thickness < z1 - margin)
+            throw GeometryError("insufficient_evidence", "两条纵向顶边位于底板内部。");
     }
     const double underside = bottom.minimumMm.y;
     result.plates.push_back(sidePlate("flange-bottom", *first, coordinate(left, 0, 0.001),
@@ -541,7 +587,9 @@ PlateRecognition recognizePlates(const CloudData &cloud, const BeamEstimate &est
     result.warnings.emplace_back("按 H 型钢连接关系将底板限定在两翼板内侧，并将翼板下沿贴合底板底面；肋板落在底板上表面。");
     result.warnings.emplace_back("侧板和肋板厚度为可见顶边横向宽度的分段稳健估计；各板独立识别，不取名义规格或经验初值。");
     checkpoint(stop, progress, 0.85, "识别俯视可见的腹板圆孔和长圆孔");
+    // 孔栅格仍按原始观测范围建立。端部拟合会调整极值，不能用拟合后的尺寸重采样孔边界。
     detail::recognizeWebHoles(cloud, result, stop);
+    detail::recognizeWebEnds(result, webSupport, stop);
     result.warnings.emplace_back("俯视线扫：可见顶边按直线/圆弧拟合；腹板封闭孔区拟合圆孔/长圆孔，筋板下方遮挡缺口不补造。");
     result.warnings.emplace_back("筋板根部按落在腹板上表面构建，这是装配假设；被遮挡的过焊孔、根部缺口及背面连接未确认，不自动补孔。");
     checkpoint(stop, progress, 1.0, "板件位置与可识别板厚提取完成");

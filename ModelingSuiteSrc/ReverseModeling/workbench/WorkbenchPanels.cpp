@@ -67,7 +67,6 @@ ReconstructionPanel::ReconstructionPanel(QWidget *parent)
     auto *templateChoice = m_template = new QComboBox(this);
     templateChoice->setObjectName(QStringLiteral("parameters.template"));
     templateChoice->addItem(QStringLiteral("H型钢 / H型钢（默认）"), QStringLiteral("hbeam"));
-    templateChoice->setToolTip(QStringLiteral("使用点云板件识别重建 H 型钢（含筋板）。"));
     templateChoice->addItem(QStringLiteral("T排 / T排（默认）"), QStringLiteral("tbar"));
     templateChoice->addItem(QStringLiteral("其他模型 / 俯视焊件"), QStringLiteral("other"));
     templateChoice->setToolTip(QStringLiteral("按工件类型选择对应的点云识别与板件连接规则。"));
@@ -90,14 +89,12 @@ ReconstructionPanel::ReconstructionPanel(QWidget *parent)
     m_endOverhangTolerance->setSuffix(QStringLiteral(" mm"));
     m_endOverhangTolerance->setValue(PlateBuildOptions{}.endOverhangToleranceMm);
     m_endOverhangTolerance->setToolTip(QStringLiteral(
-        "只处理腹板沿梁长方向超出两翼板共同端部的突出。\n"
+        "只收齐腹板超出两翼板共同端部的全宽直端。\n"
         "不超过容差时收齐，超过时保留并提示；0 表示不收齐端部。\n"
-        "腹板宽度始终按 H 型钢连接关系夹在两翼板内侧，不改动原始点云。"));
+        "点云支持的局部突出和圆头始终保留。无两侧翼板时此项无效。"));
     endToleranceLayout->addRow(QStringLiteral("端部突出容差"), m_endOverhangTolerance);
     body->addWidget(endToleranceRow);
     connect(m_endOverhangTolerance, &QDoubleSpinBox::valueChanged, this, &ReconstructionPanel::markEdited);
-    m_endOverhangTolerance->setToolTip(m_endOverhangTolerance->toolTip() + QStringLiteral(
-        "\n这是腹板端部收齐选项，不是连接间隙、孔洞或圆弧拟合容差。"));
     m_webHoles = new QCheckBox(QStringLiteral("识别腹板孔"), content);
     m_webHoles->setObjectName(QStringLiteral("parameters.recognizeWebHoles"));
     m_webHoles->setChecked(PlateBuildOptions{}.recognizeWebHoles);
@@ -171,17 +168,17 @@ ReconstructionPanel::ReconstructionPanel(QWidget *parent)
         markEdited();
     });
     m_otherOptions = paragraph(QStringLiteral(
-        "用于单个底板上的直立筋板、圆角围板等焊件。请先裁剪掉大面积地面及其他工件。\n\n"
+        "有两侧翼板的焊件可分件重建，保留腹板端部的局部突出和孔。也支持单个底板上的筋板、圆角围板等。请先裁剪无关背景。\n\n"
         "按可见顶边的直线、圆弧恢复连接轮廓，并假设立板垂直落到底板。"
         "同高相接板可能保留为连接组；非连接外形适当简化。\n\n"
-        "底板厚度默认 1 mm，可修改；规则圆角围板按顶边宽度测厚。"
+        "两侧翼板明确时按较厚翼板估算腹板厚度。普通底板厚度默认 1 mm，可修改；规则圆角围板按顶边宽度测厚。"
         "遮挡根部缺口不自动补造。勾选“生成障碍物”后，剩余点云可用于生成独立的障碍物实体。"), content);
     groups->addWidget(m_otherOptions);
     m_otherOptions->hide();
     connect(m_template, &QComboBox::currentIndexChanged, this, [this] {
         const bool tbar = m_template->currentData().toString() == QStringLiteral("tbar");
         const bool other = m_template->currentData().toString() == QStringLiteral("other");
-        m_hOptions->setVisible(!tbar && !other);
+        m_hOptions->setVisible(!tbar);
         m_tbarOptions->setVisible(tbar);
         m_otherOptions->setVisible(other);
         markEdited();

@@ -3,20 +3,22 @@
  * 属性读取当前模型快照，保留识别、估算、手动和未提供的区别；只更新选择，不修改业务模型。
  */
 #include <algorithm>
+#include <string_view>
 
 #include <QColor>
+#include <QContextMenuEvent>
 #include <QHeaderView>
 #include <QIcon>
 #include <QItemSelectionModel>
+#include <QMouseEvent>
 #include <QPixmap>
 #include <QSignalBlocker>
 #include <QTableWidget>
 #include <QTreeWidget>
 
+#include "core/PlateIds.h"
 #include "workbench/ModelDisplayData.h"
 #include "workbench/ModelInspector.h"
-#include <QMouseEvent>
-#include <QContextMenuEvent>
 
 namespace reverse::workbench
 {
@@ -25,12 +27,61 @@ namespace
 constexpr int kindRole = Qt::UserRole;
 constexpr int idRole = Qt::UserRole + 1;
 
-QString text(const std::string &value) { return QString::fromStdString(value); }
+QString text(std::string_view value)
+{
+    return QString::fromUtf8(value.data(), static_cast<qsizetype>(value.size()));
+}
 
 QString coordinates(const Vec3 &point)
 {
     return QStringLiteral("(%1, %2, %3)").arg(point.x, 0, 'f', 3)
         .arg(point.y, 0, 'f', 3).arg(point.z, 0, 'f', 3);
+}
+
+// 组只用于展示和整件选择。实际操作始终传递各板件的完整 ID。
+QString hBeamGroupName(const ModelSummary &model, const std::string &id)
+{
+    if (model.obstacleParts.contains(id)) return {};
+    auto prefix = hBeamPrefix(id);
+    if (const auto mirror = model.mirroredParts.find(id); mirror != model.mirroredParts.end())
+        prefix = hBeamPrefix(mirror->second);
+    if (const auto generated = model.generatedPlates.find(id); generated != model.generatedPlates.end())
+    {
+        prefix = hBeamPrefix(generated->second.sourcePartId);
+        const auto &second = generated->second.secondSourcePartId;
+        if (!second.empty() && hBeamPrefix(second) != prefix) return {};
+    }
+    if (prefix.empty()) return {};
+    const auto number = text(prefix).section(QLatin1Char('-'), 1, 1);
+    return QStringLiteral("H 型钢焊件 %1").arg(number);
+}
+
+bool isBeamGroup(const QTreeWidgetItem *item)
+{
+    return item && item->data(0, kindRole).toString() == QStringLiteral("hbeam");
+}
+
+QString qualifiedPartName(const QTreeWidgetItem *part)
+{
+    return isBeamGroup(part->parent()) ? part->parent()->text(0) + QStringLiteral(" / ") + part->text(0)
+                                       : part->text(0);
+}
+
+QList<QTreeWidgetItem *> selectedParts(const QTreeWidget *tree)
+{
+    QList<QTreeWidgetItem *> parts;
+    for (auto *item : tree->selectedItems())
+    {
+        if (isBeamGroup(item))
+        {
+            for (int i = 0; i < item->childCount(); ++i) parts.append(item->child(i));
+        }
+        // Shift 多选可同时包含父组和子节点，不能重复提交同一块板。
+        else if (item->data(0, kindRole).toString() == QStringLiteral("part") &&
+                 !(isBeamGroup(item->parent()) && item->parent()->isSelected()))
+            parts.append(item);
+    }
+    return parts;
 }
 
 QString partName(QString id)
@@ -75,8 +126,12 @@ bool ModelInspector::eventFilter(QObject *object,QEvent *event)
     if(object==m_tree->viewport()&&event->type()==QEvent::MouseButtonPress) {
         auto *mouse=static_cast<QMouseEvent*>(event);
         if(mouse->button()==Qt::RightButton) {
-            bool hasPart=false;for(auto *item:m_tree->selectedItems()) if(!item->data(0,idRole).toString().isEmpty()) hasPart=true;
-            if(!hasPart) {auto *item=m_tree->itemAt(mouse->position().toPoint());if(item&&!item->data(0,idRole).toString().isEmpty()) {m_tree->clearSelection();item->setSelected(true);}}
+            if (selectedParts(m_tree).isEmpty())
+            {
+                auto *item = m_tree->itemAt(mouse->position().toPoint());
+                if (item && (isBeamGroup(item) || !item->data(0, idRole).toString().isEmpty()))
+                    m_tree->setCurrentItem(item, 0, QItemSelectionModel::ClearAndSelect);
+            }
             return true;
         }
     }
@@ -111,9 +166,8 @@ ModelInspector::ModelInspector(QWidget *parent)
     connect(m_tree, &QTreeWidget::itemSelectionChanged, this, [this]()
     {
         std::vector<std::string> ids;
-        for (const auto *item : m_tree->selectedItems())
-            if (item->data(0, kindRole).toString() == QStringLiteral("part"))
-                ids.push_back(item->data(0, idRole).toString().toStdString());
+        for (const auto *item : selectedParts(m_tree))
+            ids.push_back(item->data(0, idRole).toString().toStdString());
         showProperties(m_tree->currentItem());
         m_properties->scrollToTop();
         if (onPartsSelected) onPartsSelected(ids);
@@ -161,10 +215,24 @@ void ModelInspector::setProject(const ProjectSnapshot &project)
         m_modelNode->setData(0, kindRole, QStringLiteral("model"));
         // 只在模型资产变化时生成元信息，点云选区或导出状态变化不重建树，不改变当前选择。
         const auto parts = makeModelDisplayParts(*project.mesh, model, {});
+        QMap<QString, QTreeWidgetItem *> groups;
         for (const auto &part : parts)
         {
             const auto id = text(part.id);
-            const auto name = partName(id);
+            const auto name = partName(text(hBeamLocalId(part.id)));
+            const auto groupName = hBeamGroupName(model, part.id);
+            auto *parent = m_modelNode;
+            if (!groupName.isEmpty())
+            {
+                auto &group = groups[groupName];
+                if (!group)
+                {
+                    group = new QTreeWidgetItem(m_modelNode, {groupName, QString(), QString()});
+                    group->setData(0, kindRole, QStringLiteral("hbeam"));
+                    group->setToolTip(0, QStringLiteral("选择此焊件的所有部件"));
+                }
+                parent = group;
+            }
             const bool obstacle = model.obstacleParts.contains(part.id);
             const auto plate = std::find_if(model.plates.begin(), model.plates.end(),
                 [&part](const auto &value) { return value.id == part.id; });
@@ -173,10 +241,10 @@ void ModelInspector::setProject(const ProjectSnapshot &project)
                 : part.thicknessUnresolved ? QStringLiteral("观测面") : QStringLiteral("部件");
             const QString thickness = obstacle ? QStringLiteral("—") : part.thicknessMm ? QString::number(*part.thicknessMm, 'f', 1)
                 : part.thicknessUnresolved || !model.importedFormat.empty() ? QStringLiteral("未识别") : QStringLiteral("未提供");
-            auto *item = new QTreeWidgetItem(m_modelNode, {name, kind, thickness});
+            auto *item = new QTreeWidgetItem(parent, {name, kind, thickness});
             item->setData(0, kindRole, QStringLiteral("part"));
             item->setData(0, idRole, id);
-            item->setToolTip(0, name + QStringLiteral("\nID: ") + id);
+            item->setToolTip(0, qualifiedPartName(item) + QStringLiteral("\nID: ") + id);
             QPixmap swatch(14, 14);
             swatch.fill(QColor::fromRgbF(part.colorSrgb[0], part.colorSrgb[1], part.colorSrgb[2]));
             item->setIcon(0, QIcon(swatch));
@@ -248,10 +316,17 @@ void ModelInspector::setProject(const ProjectSnapshot &project)
                         rows.append({QStringLiteral("根部连接"), QStringLiteral("假设落在腹板面；遮挡孔洞/缺口未确认")});
                 }
             }
+            if (!groupName.isEmpty()) rows.insert(1, {QStringLiteral("所属焊件"), groupName});
             item->setToolTip(2, basis);
             if(const auto reason=model.localSourceUnavailable.find(part.id);reason!=model.localSourceUnavailable.end())
                 rows.append({QStringLiteral("局部重建"),text(reason->second)});
             m_partProperties.insert(id, rows);
+        }
+        if (!groups.isEmpty())
+        {
+            m_modelNode->setText(0, QStringLiteral("%1（%2 件）").arg(format).arg(groups.size()));
+            for (auto *group : groups)
+                group->setText(1, QStringLiteral("%1 部件").arg(group->childCount()));
         }
     }
     m_tree->expandAll();
@@ -274,6 +349,7 @@ void ModelInspector::selectParts(const std::vector<std::string> &ids)
     {
         if (auto *part = m_parts.value(text(id), nullptr))
         {
+            if (isBeamGroup(part->parent())) part->parent()->setExpanded(true);
             part->setSelected(true);
             item = part;
         }
@@ -297,7 +373,7 @@ void ModelInspector::selectObjects(const std::vector<ModelSelection> &selections
     {
         if (std::find(ids.begin(), ids.end(), selection.partId) == ids.end()) ids.push_back(selection.partId);
         const auto *part = m_parts.value(text(selection.partId), nullptr);
-        objects << QStringLiteral("%1：%2").arg(part ? part->text(0) : text(selection.partId))
+        objects << QStringLiteral("%1：%2").arg(part ? qualifiedPartName(part) : text(selection.partId))
                        .arg(selection.index + 1);
     }
     selectParts(ids);
@@ -347,13 +423,12 @@ void ModelInspector::showProperties(QTreeWidgetItem *item)
     const auto kind = item ? item->data(0, kindRole).toString() : QString();
     PropertyRows rows;
     QStringList selectedIds, selectedNames;
-    for (const auto *selected : m_tree->selectedItems())
+    for (const auto *selected : selectedParts(m_tree))
     {
-        if (selected->data(0, kindRole).toString() != QStringLiteral("part")) continue;
         selectedIds << selected->data(0, idRole).toString();
-        selectedNames << selected->text(0);
+        selectedNames << qualifiedPartName(selected);
     }
-    if (selectedIds.size() > 1)
+    if (selectedIds.size() > 1 || isBeamGroup(item))
     {
         rows = {{QStringLiteral("拾取对象"), QStringLiteral("体（多个部件）")},
                 {QStringLiteral("选中部件数"), QString::number(selectedIds.size())},

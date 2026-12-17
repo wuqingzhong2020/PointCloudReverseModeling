@@ -112,6 +112,35 @@ TEST(SectionPlane, ModelBottomFollowsPartTransformInsteadOfOldRecognition)
     EXPECT_FALSE(bottomSectionPlane(project)); // 导入文件没有语义底板时不能猜测。
 }
 
+TEST(SectionPlane, MultipleHBeamsUseFirstRemainingWebInItsOwnFrame)
+{
+    ProjectSnapshot project;
+    auto &recognition = project.recognition.emplace();
+    const RecognizedPlate first{"hbeam-1-web", {-50, 0, -20}, {50, 4, 20}, 1, 4.0};
+    const RecognizedPlate second{"hbeam-2-web", {-50, 0, -20}, {50, 4, 20}, 1, 4.0};
+    const BeamFrame firstFrame{{100, 200, 300}, {1, 0, 0}, {0, 0, 1}, {0, -1, 0}};
+    const BeamFrame secondFrame{{400, 500, 600}};
+    recognition.plates = {first, second};
+    recognition.plateFrames = {{first.id, firstFrame}, {second.id, secondFrame}};
+    const auto initial = bottomSectionPlane(project);
+    ASSERT_TRUE(initial);
+    EXPECT_DOUBLE_EQ(initial->normal.z, 1);
+    EXPECT_DOUBLE_EQ(initial->pointsMm[0].z, 302);
+
+    // 第一件被删除后，剖视基准应随第二件的实际位置变化，不能回用缓存中的第一件。
+    auto model = std::make_shared<ModelSummary>();
+    model->fromPointCloud = true;
+    model->partIds = {second.id};
+    model->plates = {second};
+    model->recognizedPartFrames[second.id] = secondFrame;
+    model->partTransforms[second.id] = modelTransformFrame({ModelTransformKind::Move, {0, 10, 0}});
+    project.model = model;
+    const auto current = positioningPlane(project);
+    ASSERT_TRUE(current);
+    EXPECT_DOUBLE_EQ(current->normal.y, 1);
+    EXPECT_DOUBLE_EQ(current->pointsMm[0].y, 512);
+}
+
 TEST(SectionPlane, HistoryKeepsAvailableSourceAndDisablesMissingSource)
 {
     ProjectSnapshot project;

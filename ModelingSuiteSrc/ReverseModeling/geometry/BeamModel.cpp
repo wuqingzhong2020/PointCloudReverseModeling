@@ -17,6 +17,7 @@
 #include <gp_Pln.hxx>
 #include <gp_Trsf.hxx>
 
+#include "core/PlateIds.h"
 #include "geometry/ModelState.h"
 #include "geometry/TBarRecognition.h"
 
@@ -93,8 +94,34 @@ void validateParameters(const BeamParameters &parameters)
     }
 }
 
+// 直端可按翼板收齐。局部突出是有扫描依据的轮廓，不能按整宽突出裁掉。
+// 另一端仍可独立收齐，同时移动轮廓的两个端点以保持闭合。
+void alignWebEnd(RecognizedPlate &web, double &end, double target, double tolerance, ModelSummary &summary)
+{
+    if (!web.outline.empty())
+    {
+        const auto fullEdge = [&](const auto &edge)
+        {
+            return !edge.arcMiddleMm && edge.firstMm.x == end && edge.lastMm.x == end &&
+                std::abs(edge.lastMm.z - edge.firstMm.z) == web.maximumMm.z - web.minimumMm.z;
+        };
+        if (std::none_of(web.outline.begin(), web.outline.end(), fullEdge)) return;
+    }
+    if (std::abs(target - end) > tolerance)
+    {
+        summary.warnings.emplace_back(web.id + "：底板端部突出超过当前容差，已保留观测长度；请核对点云或调整端部突出容差。");
+        return;
+    }
+    for (auto &edge : web.outline)
+    {
+        if (edge.firstMm.x == end) edge.firstMm.x = target;
+        if (edge.lastMm.x == end) edge.lastMm.x = target;
+    }
+    end = target;
+}
+
 std::vector<RecognizedPlate> modelPlates(const PlateRecognition &recognition, const PlateBuildOptions &options,
-                                         std::vector<std::string> &warnings)
+                                         ModelSummary &summary)
 {
     auto plates = recognition.plates;
     for (auto &plate : plates)
@@ -104,53 +131,48 @@ std::vector<RecognizedPlate> modelPlates(const PlateRecognition &recognition, co
         else
             std::erase_if(plate.holes, [&](const auto &hole) { return hole.radiusMm < options.minimumHoleRadiusMm; });
     }
-    const auto base = std::find_if(plates.begin(), plates.end(), [](const auto &plate) { return plate.id == "web"; });
-    const auto first =
-        std::find_if(plates.begin(), plates.end(), [](const auto &plate) { return plate.id == "flange-bottom"; });
-    const auto second =
-        std::find_if(plates.begin(), plates.end(), [](const auto &plate) { return plate.id == "flange-top"; });
-    if (base != plates.end() && first != plates.end() && second != plates.end() && options.endOverhangToleranceMm > 0)
+    // 每件只用自己的翼板收齐端部，镜像也使用本件腹板的局部中面。
+    std::map<std::string, std::size_t> indices;
+    for (std::size_t i = 0; i < plates.size(); ++i)
+        indices.emplace(plates[i].id, i);
+    for (auto &web : plates)
     {
-        const double commonStart = std::max(first->minimumMm.x, second->minimumMm.x);
-        const double commonEnd = std::min(first->maximumMm.x, second->maximumMm.x);
+        if (hBeamLocalId(web.id) != "web" || options.endOverhangToleranceMm <= 0) continue;
+        const std::string prefix{hBeamPrefix(web.id)};
+        const auto bottom = indices.find(prefix + "flange-bottom"), top = indices.find(prefix + "flange-top");
+        if (bottom == indices.end() || top == indices.end()) continue;
+        const auto &first = plates[bottom->second];
+        const auto &second = plates[top->second];
+        const double commonStart = std::max(first.minimumMm.x, second.minimumMm.x);
+        const double commonEnd = std::min(first.maximumMm.x, second.maximumMm.x);
         if (commonEnd <= commonStart)
         {
             throw GeometryError("invalid_recognition", "两侧翼板没有共同纵向范围，无法确定底板端部。");
         }
-        const double startOverhang = commonStart - base->minimumMm.x;
-        const double endOverhang = base->maximumMm.x - commonEnd;
-        if (startOverhang > 0 && startOverhang <= options.endOverhangToleranceMm && commonStart < base->maximumMm.x)
-        {
-            base->minimumMm.x = commonStart;
-        }
-        if (endOverhang > 0 && endOverhang <= options.endOverhangToleranceMm && commonEnd > base->minimumMm.x)
-        {
-            base->maximumMm.x = commonEnd;
-        }
-        if (startOverhang > options.endOverhangToleranceMm || endOverhang > options.endOverhangToleranceMm)
-        {
-            warnings.emplace_back("底板端部突出超过当前容差，已保留观测长度；请核对点云或调整端部突出容差。");
-        }
+        if (commonStart > web.minimumMm.x && commonStart < web.maximumMm.x)
+            alignWebEnd(web, web.minimumMm.x, commonStart, options.endOverhangToleranceMm, summary);
+        if (commonEnd < web.maximumMm.x && commonEnd > web.minimumMm.x)
+            alignWebEnd(web, web.maximumMm.x, commonEnd, options.endOverhangToleranceMm, summary);
     }
     if (!options.mirrorSymmetry)
     {
         return plates;
     }
-    if (base == plates.end())
+    const auto originalSize = plates.size();
+    plates.reserve(2 * originalSize);
+    for (std::size_t index = 0; index < originalSize; ++index)
     {
-        throw GeometryError("no_mirror_plane", "未识别到底板，无法确定镜像基准面。");
-    }
-    const double middle = (base->minimumMm.y + base->maximumMm.y) / 2;
-    const auto original = plates;
-    for (std::size_t index = 0; index < original.size(); ++index)
-    {
-        const auto &plate = original[index];
-        if (plate.id == "web")
-        {
-            continue;
-        }
+        const auto plate = plates[index];
+        if (hBeamLocalId(plate.id) == "web") continue;
+        const auto base = indices.find(std::string(hBeamPrefix(plate.id)) + "web");
+        if (base == indices.end())
+            throw GeometryError("no_mirror_plane", "未识别到底板，无法确定镜像基准面。");
+        const auto &web = plates[base->second];
+        const double middle = (web.minimumMm.y + web.maximumMm.y) / 2;
         auto mirrored = plate;
         mirrored.id += "-mirror";
+        if (const auto found = summary.recognizedPartFrames.find(plate.id); found != summary.recognizedPartFrames.end())
+            summary.recognizedPartFrames.emplace(mirrored.id, found->second);
         mirrored.minimumMm.y = 2 * middle - plate.maximumMm.y;
         mirrored.maximumMm.y = 2 * middle - plate.minimumMm.y;
         if (plate.normalAxis == 2)
@@ -293,7 +315,7 @@ std::shared_ptr<const Model> buildRecognizedPlates(const PlateRecognition &recog
     summary.parameters.mirrorSymmetry = options.mirrorSymmetry;
     summary.recognitionOptions = options;
     summary.recognizedPartFrames.insert(recognition.plateFrames.begin(), recognition.plateFrames.end());
-    summary.plates = modelPlates(recognition, options, summary.warnings);
+    summary.plates = modelPlates(recognition, options, summary);
     BRep_Builder builder;
     builder.MakeCompound(implementation->compound);
     for (const auto &observed : summary.plates)

@@ -87,6 +87,25 @@ Pop-Location
 
 [停靠窗口和重建面板测试](ReverseModelingTests/dock_workspace_tests.cpp) 与几何、服务测试共用 `ReverseModelingTests`。`DockWorkspaceTest.*` 使用 Qt/ADS 和实际工作台 QSS，验证右侧及底部初始布局、固定和自动隐藏、图钉提示、标签和菜单联动、编辑状态保留及布局恢复。还检查常驻标签的顺序、位置与高亮，同侧单窗口切换，以及右侧和底部同时展开、拖动尺寸、小窗口缩放时三维视图和命令面板的让位与恢复。
 
+批量检查 `OverheadScan.DISABLED_RealClouds` 只执行板件识别、构建和 STEP 回读，不生成障碍物。带台架的“四个小件”与裁剪版对照检查四件的板件归属。没有已核对参考结果的文件仅作试跑，报告中的候选数量和尺寸不代表实物验收结论。
+
+H 型钢多焊件专项运行 `PlateRecognition.*:ModelDisplay.*:SectionPlane.*:PointModeling.*`，覆盖多件定位和板厚、局部加高、近距离分件、障碍物、模型树选择、逐件镜像及底板保护。以下 PowerShell 示例用本地“四个小件”扫描验证默认开启和手动关闭障碍物两种状态。预期四件各有一块腹板、两块翼板和两块筋板，共 20 个实体，无额外障碍物。可将 `RM_OBSTACLE_ACCEPTANCE_DIR` 设置为新的空目录，同时检查 STEP/CWRM 导出回读。
+
+```powershell
+$env:RM_OBSTACLE_SAMPLE_FILE = 'D:\projectWQZ\other-resource\cloud\reverse_modeling_result-20260928-09-45-45四个小件-1.pcd'
+./output/vc143-cpp20/release/ReverseModelingTests.exe --gtest_filter=ObstacleReconstruction.OptionalLocalScanRetainsObstacleGeometry
+Remove-Item Env:RM_OBSTACLE_SAMPLE_FILE
+```
+
+运行 `ObservedWebHoles.*:ReconstructionPanelTest.*:OtherModelRecognition.*` 可检查 H 型钢和其他模型下的局部突出、孔、独立分件、参数切换及普通底板和围板。使用已裁剪的“两个牛腿”实测扫描时，以下命令还会分别检查两个模板的重建与导出。每件预期各有 1 块腹板、2 块翼板和 2 块筋板，端部有局部圆头和 1 个通孔，无多余障碍物。请为每次导出指定新的报告目录。
+
+```powershell
+$env:RM_OBSTACLE_SAMPLE_FILE = 'D:\projectWQZ\other-resource\cloud\reverse_modeling_result-20260927-20-57-03两个牛腿1.pcd'
+$env:RM_OBSTACLE_ACCEPTANCE_DIR = (New-Item -ItemType Directory -Path ("output/log/bracket-cropped-" + (Get-Date -Format "yyyyMMdd-HHmmss"))).FullName
+./output/vc143-cpp20/release/ReverseModelingTests.exe --gtest_filter=ObstacleReconstruction.OptionalLocalScanRetainsObstacleGeometry
+Remove-Item Env:RM_OBSTACLE_SAMPLE_FILE, Env:RM_OBSTACLE_ACCEPTANCE_DIR
+```
+
 T 排专项测试：`./output/vc143-cpp20/release/ReverseModelingTests.exe --gtest_filter=TBarRecognition.*`。用尺寸已知的合成点云验证直/斜板、异形槽口、地面/台架过滤、多工件、未定厚观测面、参数和取消、撤销重做、命令重放与 STEP 回读。用户样例生成器与尺寸说明见[主业务指南](../ReverseModeling/README.md#t-排点云重建)。
 
 STEP/CWRM 板厚测试：`./output/vc143-cpp20/release/ReverseModelingTests.exe --gtest_filter=PlateThickness*:FileExchange.*:MirrorCompletion.*`，覆盖共面片与标注锚点、连续改厚超过板宽后回调、旋转和外扩后的改厚、带孔斜切板平面拾取、单位换算、镜像、撤销/重做和双格式导出回读。另用 `PlateHoles.*` 检查加厚后的单件与批量开孔，恢复原厚度时应保留孔。设置 `RM_PLATE_SAMPLE_DIRECTORY` 为本机样例目录（例如 `D:/work/samples`）后，额外逐件验证 `test1.step`、`test2.cwrm`、`test3.cwrm`、`孔.step`。

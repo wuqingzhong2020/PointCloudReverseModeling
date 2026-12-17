@@ -1,7 +1,9 @@
 ﻿/* 文件描述：按明确底边和参考点开孔；Enter 预览、应用才提交命令及历史。 */
 #include "workbench/HoleTool.h"
 #include "workbench/DockWorkspace.h"
+#include "core/PlateIds.h"
 #include "geometry/Geometry.h"
+#include "geometry/ModelTransform.h"
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -451,9 +453,12 @@ void HoleTool::sync(const ProjectSnapshot &project, bool idle)
                 m_bases = task.holeBases;
                 m_loading = true;
                 m_edge->clear();
-                const auto up = project.referencePlane                  ? project.referencePlane->normal
-                                : project.model->importedFormat.empty() ? project.model->frame.yAxis
-                                                                        : Vec3{0, 0, 1};
+                Vec3 up{0, 0, 1};
+                if (project.referencePlane)
+                    up = project.referencePlane->normal;
+                else if (project.model->importedFormat.empty())
+                    up = hBeamPrefix(m_request.partId).empty() ? project.model->frame.yAxis
+                        : modelPartFrame(*project.model, m_request.partId).yAxis;
                 int best = 0;
                 double bestScore = -2;
                 for (std::size_t i = 0; i < m_bases.size(); ++i)

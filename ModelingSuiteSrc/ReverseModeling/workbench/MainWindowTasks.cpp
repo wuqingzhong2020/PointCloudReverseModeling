@@ -14,6 +14,7 @@
 #include <QTreeWidget>
 
 #include "commands/SectionPlane.h"
+#include "core/PlateIds.h"
 #include "workbench/CommandConsoleWidget.h"
 #include "workbench/CrossPlateTool.h"
 #include "workbench/DockWorkspace.h"
@@ -452,8 +453,9 @@ void MainWindow::pollTask()
                     throw std::runtime_error("选中的部件没有相连板件，未执行镜像补全。");
                 appendLog(QStringLiteral("全部镜像补全：已自动选中相连工件，共 %1 个部件。").arg(ids.size()));
                 MirrorCompletion request;
-                if (std::find(ids.begin(), ids.end(), "web") != ids.end())
-                    request.planePartId = "web";
+                const auto isWeb = [](const auto &id) { return hBeamLocalId(id) == "web"; };
+                if (std::count_if(ids.begin(), ids.end(), isWeb) == 1)
+                    request.planePartId = *std::find_if(ids.begin(), ids.end(), isWeb);
                 else
                 {
                     QStringList choices;

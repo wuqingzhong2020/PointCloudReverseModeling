@@ -1,5 +1,5 @@
 ﻿/*
- * 文件描述：从裁剪到单个焊件的俯视线扫点云分离主底板与高于底板的顶边。
+ * 文件描述：先检查两侧带翼板的独立焊件，再从一般俯视焊件分离主底板和立板顶边。
  * 按平面采样邻接和高度连续性分组；直条恢复独立平板，弯曲/相接条带保留内外环。
  * 连接轮廓使用有界误差直线/圆弧，向底板垂直投影是明确的装配假设。
  * 非连接处高度使用观测包络；不补不可见底板厚度，不跨接大断带，不把宽物体当立板。
@@ -26,6 +26,7 @@
 #include "geometry/ModelTransform.h"
 #include "geometry/ObservedWebHoles.h"
 #include "geometry/OtherModelRecognition.h"
+#include "geometry/PlateRecognition.h"
 #include "geometry/ScanProfile.h"
 
 namespace reverse
@@ -486,6 +487,12 @@ PlateRecognition recognizeOtherModel(const CloudData &cloud, std::stop_token sto
     if (cloud.points.size() < 200)
     {
         throw GeometryError("insufficient_evidence", "其他模型至少需要 200 个点及可见主底板。");
+    }
+    if (progress) progress(0, "其他模型：检查独立焊件和两侧翼板");
+    if (auto flanged = detail::tryFlangedWeldments(cloud, stop))
+    {
+        if (progress) progress(1, "其他模型：带翼板焊件识别完成");
+        return std::move(*flanged);
     }
     PlateRecognition result;
     result.type = "other";

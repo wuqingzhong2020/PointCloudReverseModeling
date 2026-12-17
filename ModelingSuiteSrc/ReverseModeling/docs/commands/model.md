@@ -70,7 +70,7 @@ model.reconstruct --help
 
 | 参数 | 绑定 | 类型 | 约束 | 必填 / 默认 | 单位 | 说明 |
 | --- | --- | --- | --- | --- | --- | --- |
-| type | --type | enum | ['hbeam', 'tbar', 'other'] | 默认 hbeam |  | 重建工件类型。other 为俯视底板焊件，按直线/圆弧顶边垂直投影恢复连接。 |
+| type | --type | enum | ['hbeam', 'tbar', 'other'] | 默认 hbeam |  | 重建工件类型。hbeam 和 other 均可分件重建有腹板和两侧翼板的焊件。other 也支持单底板上的立板和围板。 |
 | obstacles | --obstacles | bool |  | 默认 True |  | 是否从剩余点云自动生成障碍物。默认开启。出现误识别时可设为 false，只重建工件。 |
 | obstacle_exclusion | --obstacle-exclusion | float | [[0.0, 1000.0]] | 默认 1.0 | mm | 仅在 --obstacles true 时生效。排除距钢板表面不超过该距离的点，默认 1 mm。设为 0 仅关闭距离过滤。 |
 | on_ground | --on-ground | bool |  | 默认 True |  | T 排置于地面；关闭表示台架 |
@@ -80,7 +80,7 @@ model.reconstruct --help
 | max_slot_width | --max-slot-width | float | [[0, 1000]] | 默认 50.0 | mm | T 排顶边无支持断带的最大连接宽度 |
 | max_base_width | --max-base-width | float | [[20, 1000]] | 默认 250.0 | mm | T 排底板识别宽度上限 |
 | mirror | --mirror | bool |  | 默认 False |  | 是否补建镜像侧 |
-| end_tolerance | --end-tolerance | float | [[0, 100000]] | 默认 30.0 | mm | 端部突出容差 |
+| end_tolerance | --end-tolerance | float | [[0, 100000]] | 默认 30.0 | mm | 仅收齐两翼板外的全宽腹板直端。保留有点云支持的局部突出，设为 0 关闭收齐。 |
 | web_holes | --web-holes | bool |  | 默认 True |  | 保留俯视可见的腹板圆孔和长圆孔；关闭时生成无内孔腹板，不影响筋板可见顶边缺口。 |
 | min_hole_radius | --min-hole-radius | float | [[0, 1000]] | 默认 5.0 | mm | 忽略小于此半径的腹板孔。长圆孔按端圆半径（孔宽一半）过滤；0 仍受点云分辨率限制。 |
 

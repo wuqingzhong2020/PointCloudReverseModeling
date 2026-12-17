@@ -64,6 +64,7 @@ class PlateAdjustmentTool final : public QWidget
     std::string m_task, m_applyTask, m_inspectTask;
     QString m_selectionError;
     bool m_active{}, m_loading{}, m_previewShown{}, m_discard{};
+    bool m_planeChosen{}; // 用户指定镜像面后，后续选择不再自动切换。
     QLabel *m_selection, *m_current, *m_hint;
     QDoubleSpinBox *m_size;
     QComboBox *m_plane;

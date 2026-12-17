@@ -114,8 +114,8 @@ std::vector<PlateBoundarySegment> fitScanProfile(std::span<const Vec3> points, d
 
 TopoDS_Shape buildScanProfile(const RecognizedPlate &plate)
 {
-    if (!plate.thicknessMm || plate.outline.size() < 3 || plate.normalAxis == 1)
-        throw GeometryError("invalid_profile", "可见顶边轮廓需要有厚度的竖直板件。");
+    if (!plate.thicknessMm || plate.outline.size() < 3 || plate.normalAxis < 0 || plate.normalAxis > 2)
+        throw GeometryError("invalid_profile", "板件轮廓需要有效的厚度、法向与闭合边界。");
     const double low[] = {plate.minimumMm.x, plate.minimumMm.y, plate.minimumMm.z};
     const double high[] = {plate.maximumMm.x, plate.maximumMm.y, plate.maximumMm.z};
     const auto valid = [&](Vec3 p)

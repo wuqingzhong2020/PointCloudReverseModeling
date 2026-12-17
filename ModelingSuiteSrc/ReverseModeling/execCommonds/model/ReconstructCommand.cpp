@@ -20,7 +20,7 @@ rm::CommandDefinition ReconstructCommand::definition()
         p.rule = [] { rm::Rule r; r.type = rm::ValueType::Enum; r.choices = {"hbeam", "tbar", "other"}; return r; }();
         p.required = false;
         p.defaultValue = rm::Value{"hbeam"};
-        p.description = "重建工件类型。other 为俯视底板焊件，按直线/圆弧顶边垂直投影恢复连接。";
+        p.description = "重建工件类型。hbeam 和 other 均可分件重建有腹板和两侧翼板的焊件。other 也支持单底板上的立板和围板。";
         p.unit = "";
         d.parameters.push_back(std::move(p));
     }
@@ -150,7 +150,7 @@ rm::CommandDefinition ReconstructCommand::definition()
         p.rule = [] { rm::Rule r; r.type = rm::ValueType::Number; r.ranges = {{rm::Value{std::int64_t{0LL}}, rm::Value{std::int64_t{100000LL}}}}; return r; }();
         p.required = false;
         p.defaultValue = rm::Value{double{30.0}};
-        p.description = "端部突出容差";
+        p.description = "仅收齐两翼板外的全宽腹板直端。保留有点云支持的局部突出，设为 0 关闭收齐。";
         p.unit = "mm";
         d.parameters.push_back(std::move(p));
     }

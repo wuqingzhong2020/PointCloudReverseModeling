@@ -15,6 +15,7 @@
 #include <Standard_Failure.hxx>
 #include <TopExp_Explorer.hxx>
 
+#include "core/PlateIds.h"
 #include "geometry/LocalReconstruction.h"
 #include "geometry/ModelState.h"
 #include "geometry/PlateThickness.h"
@@ -316,10 +317,8 @@ std::shared_ptr<const Model> buildModelByPoints(const Model *source, const Point
         for (const auto &old : result->plates)
         {
             checkpoint(stop, progress, 0.2, "切除：" + old.id);
-            const bool base =
-                old.id == "web" || old.id == "other-base" || (old.id.starts_with("tbar-") && old.id.ends_with("-base"));
             if (old.shape.ShapeType() != TopAbs_SOLID || (request.cutScope == "manual" && !selected.contains(old.id)) ||
-                (request.cutScope == "no_base" && base))
+                (request.cutScope == "no_base" && isBasePlateId(old.id)))
             {
                 parts.push_back(old);
                 continue;

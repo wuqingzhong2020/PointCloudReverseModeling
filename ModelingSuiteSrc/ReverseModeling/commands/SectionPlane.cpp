@@ -3,6 +3,7 @@
 
 #include "commands/CommandService.h"
 #include "commands/SectionPlane.h"
+#include "core/PlateIds.h"
 #include "geometry/ModelTransform.h"
 #include "geometry/ReferencePlane.h"
 
@@ -25,6 +26,10 @@ Vec3 centerOf(const RecognizedPlate &plate)
             (plate.minimumMm.y + plate.maximumMm.y) / 2,
             (plate.minimumMm.z + plate.maximumMm.z) / 2};
 }
+bool isBottom(const RecognizedPlate &plate)
+{
+    return plate.normalAxis == 1 && isBasePlateId(plate.id);
+}
 }
 
 std::optional<ReferencePlane> bottomSectionPlane(const ProjectSnapshot &project)
@@ -32,11 +37,7 @@ std::optional<ReferencePlane> bottomSectionPlane(const ProjectSnapshot &project)
     if (!project.model && project.recognition)
     {
         const auto &recognition = *project.recognition;
-        const auto web = std::find_if(recognition.plates.begin(), recognition.plates.end(), [](const auto &plate) {
-            return (plate.id == "web" || plate.id == "other-base" ||
-                    (plate.id.starts_with("tbar-") && plate.id.ends_with("-base"))) &&
-                   plate.normalAxis == 1;
-        });
+        const auto web = std::find_if(recognition.plates.begin(), recognition.plates.end(), isBottom);
         if (web != recognition.plates.end())
         {
             const auto frame = std::find_if(recognition.plateFrames.begin(), recognition.plateFrames.end(),
@@ -46,11 +47,7 @@ std::optional<ReferencePlane> bottomSectionPlane(const ProjectSnapshot &project)
     }
     if (!project.model || !project.model->importedFormat.empty()) return {};
     const auto &model = *project.model;
-    const auto web = std::find_if(model.plates.begin(), model.plates.end(), [](const auto &plate) {
-        return (plate.id == "web" || plate.id == "other-base" ||
-                (plate.id.starts_with("tbar-") && plate.id.ends_with("-base"))) &&
-               plate.normalAxis == 1;
-    });
+    const auto web = std::find_if(model.plates.begin(), model.plates.end(), isBottom);
     if (web == model.plates.end() && model.fromPointCloud) return {};
     if (web == model.plates.end() &&
         std::find(model.partIds.begin(), model.partIds.end(), "web") == model.partIds.end())

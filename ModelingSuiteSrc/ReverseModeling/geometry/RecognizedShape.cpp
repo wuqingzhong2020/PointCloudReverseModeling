@@ -42,10 +42,10 @@ TopoDS_Shape recognizedShape(const RecognizedPlate &plate, std::stop_token stop)
         {
             throw GeometryError("invalid_recognition", "识别板件的厚度与尺寸不一致。");
         }
-        if (!plate.outline.empty())
-            return detail::buildScanProfile(plate);
-        TopoDS_Shape box = BRepPrimAPI_MakeBox(gp_Pnt(low.x, low.y, low.z), sizes[0], sizes[1], sizes[2]);
-        return detail::cutObservedWebHoles(box, plate, stop);
+        const TopoDS_Shape body = plate.outline.empty()
+            ? BRepPrimAPI_MakeBox(gp_Pnt(low.x, low.y, low.z), sizes[0], sizes[1], sizes[2]).Shape()
+            : detail::buildScanProfile(plate);
+        return detail::cutObservedWebHoles(body, plate, stop);
     }
     if (plate.normalAxis != 1 || high.y != low.y || high.x <= low.x || high.z <= low.z)
     {

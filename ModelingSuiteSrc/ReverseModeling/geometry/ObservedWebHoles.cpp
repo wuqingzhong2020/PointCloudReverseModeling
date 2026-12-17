@@ -143,7 +143,9 @@ void recognizeWebHoles(const CloudData &cloud, PlateRecognition &recognition, st
     const double cell=std::max({0.5,spacing*1.5,std::sqrt(length*width/2000000.0),length/8192,width/8192});
     const int nx=static_cast<int>(std::ceil(length/cell)),nz=static_cast<int>(std::ceil(width/cell));
     if(nx<3 || nz<3) return;
-    std::vector<unsigned char> occupied(nx*nz),occluded(nx*nz),visited(nx*nz);
+    // 同一格可同时有腹板点和稍高的孔沿回波。超出额外一个噪声尺度的点仍视为明确遮挡。
+    constexpr unsigned char surface = 1, marginal = 2, blocked = 4;
+    std::vector<unsigned char> occupied(nx*nz),visited(nx*nz);
     const double band=std::max(3.0,recognition.surfaceNoiseMm*5);
     const auto &f=recognition.frame;
     for(std::size_t i=0;i<cloud.points.size();++i)
@@ -154,8 +156,8 @@ void recognizeWebHoles(const CloudData &cloud, PlateRecognition &recognition, st
         const double x=dot(p,f.xAxis),y=dot(p,f.yAxis),z=dot(p,f.zAxis);
         const int ix=static_cast<int>(std::floor((x-x0)/cell)),iz=static_cast<int>(std::floor((z-z0)/cell));
         if(ix<0 || ix>=nx || iz<0 || iz>=nz || y<base-band) continue;
-        occupied[ix*nz+iz]=1;
-        if(y>base+band) occluded[ix*nz+iz]=1;
+        occupied[ix*nz+iz] |= y <= base + band ? surface :
+            y <= base + band + recognition.surfaceNoiseMm ? marginal : blocked;
     }
     const std::array<std::pair<int,int>,4> steps{{{1,0},{-1,0},{0,1},{0,-1}}};
     for(int index=0;index<nx*nz;++index)
@@ -165,6 +167,7 @@ void recognizeWebHoles(const CloudData &cloud, PlateRecognition &recognition, st
         std::vector<int> region{index};visited[index]=1;
         std::vector<P> boundary;
         bool touchesEdge=false,hasOcclusion=false;
+        std::size_t mixedEdges = 0;
         for(std::size_t j=0;j<region.size();++j)
         {
             if(j%4096==0) check(stop);
@@ -178,12 +181,16 @@ void recognizeWebHoles(const CloudData &cloud, PlateRecognition &recognition, st
                 if(occupied[neighbor])
                 {
                     boundary.emplace_back(x0+(x+0.5+dx*0.5)*cell,z0+(z+0.5+dz*0.5)*cell);
-                    hasOcclusion|=occluded[neighbor]!=0;
+                    const auto evidence = occupied[neighbor];
+                    if (!(evidence & surface) || (evidence & blocked)) hasOcclusion = true;
+                    else if (evidence & marginal) ++mixedEdges;
                 }
                 else if(!visited[neighbor]) {visited[neighbor]=1;region.push_back(neighbor);}
             }
         }
-        if(touchesEdge || hasOcclusion || region.size()<6 || boundary.size()<12 || region.size()>occupied.size()/5) continue;
+        // 至少 95% 的环周边界必须只有板面支持，且没有纯遮挡格，之后仍须通过几何拟合。
+        if (touchesEdge || hasOcclusion || mixedEdges * 20 > boundary.size() ||
+            region.size() < 6 || boundary.size() < 12 || region.size() > occupied.size() / 5) continue;
         if(const auto fit=fitHole(boundary,cell,region.size()*cell*cell))
         {
             // 孔须完整位于观测腹板内；长圆孔半径指两端圆弧半径，即孔宽的一半。

@@ -213,6 +213,19 @@ TEST(OverheadScan, DISABLED_RealClouds)
         if (entry.path().filename() == L"reverse_modeling_result-20260922-08-17-37.pcd" ||
             entry.path().filename() == L"reverse_modeling_result-20260922-08-17-37（最普通H型钢）.pcd")
             EXPECT_EQ(model->summary().solidCount, 7u);
+        else if (entry.path().filename() == L"reverse_modeling_result-20260928-09-45-45四个小件-1.pcd" ||
+                 entry.path().filename() == L"reverse_modeling_result-20260928-09-45-45（四个小件）.pcd")
+        {
+            // 同一批焊件的裁剪版与带台架的原始扫描，均只核对四件的板件归属。
+            const auto &summary = model->summary();
+            EXPECT_EQ(summary.solidCount, 20u);
+            for (int i = 1; i <= 4; ++i)
+            {
+                const auto prefix = "hbeam-" + std::to_string(i) + "-";
+                for (const auto *role : {"web", "flange-bottom", "flange-top", "rib-1-right", "rib-2-right"})
+                    EXPECT_TRUE(summary.recognizedPartFrames.contains(prefix + role)) << prefix << role;
+            }
+        }
         else if (entry.path().filename() == L"孔.pcd")
         {
             EXPECT_EQ(model->summary().solidCount, 5u);

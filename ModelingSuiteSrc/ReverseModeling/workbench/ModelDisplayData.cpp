@@ -10,8 +10,9 @@
 #include <string_view>
 #include <unordered_map>
 
-#include "workbench/ModelDisplayData.h"
+#include "core/PlateIds.h"
 #include "geometry/ModelTransform.h"
+#include "workbench/ModelDisplayData.h"
 
 namespace reverse::workbench
 {
@@ -131,12 +132,14 @@ std::array<ModelLabelAnchor, 2> labelFaces(
     }
     // 长板错开纵向位置；标注锚点落在对应板件表面，避免全部叠在梁中心。
     std::size_t normalAxis = static_cast<std::size_t>(plateNormalAxis);
-    if (part.id.starts_with("flange-"))
+    auto localId = hBeamLocalId(part.id);
+    if (localId.ends_with("-mirror")) localId.remove_suffix(7);
+    if (localId.starts_with("flange-"))
     {
-        position[0] = minimum[0] + (maximum[0] - minimum[0]) * (part.id == "flange-bottom" ? 0.43 : 0.59);
+        position[0] = minimum[0] + (maximum[0] - minimum[0]) * (localId == "flange-bottom" ? 0.43 : 0.59);
         normalAxis = 2;
     }
-    else if (part.id == "web")
+    else if (localId == "web")
     {
         position[0] = minimum[0] + (maximum[0] - minimum[0]) * 0.51;
         normalAxis = 1;

@@ -149,6 +149,30 @@ TEST(ObstacleReconstruction, DistanceFilterUsesEachPointAndKeepsTheRestOfTheSame
         EXPECT_THROW((void)detail::reconstructObstacleShapes(cloud,source->mesh(),{true},1,.05,{},{},nullptr,d),GeometryError);
 }
 
+TEST(ObstacleReconstruction, RepeatedReturnsNearAPlateNeedIndependentSupport)
+{
+    const auto source = detail::modelFromShape(BRepPrimAPI_MakeBox(200, 80, 10).Shape(), "step", {}, {});
+    PlateRecognition recognition;
+    recognition.plates.push_back({"flange-bottom", {0, 0, 0}, {200, 80, 10}, 2, 10});
+    const auto scan = [&](const CloudData &cloud)
+    {
+        return detail::reconstructObstacleShapes(cloud, source->mesh(), {true}, 1.2, 1.8, {}, {}, &recognition);
+    };
+    CloudData repeated;
+    for (int i = 0; i < 32; ++i) add(repeated, {199.4 + i * .0001, 20, 12.2});
+    for (double x : {195.9, 197.6, 198.2, 198.5, 199.0}) add(repeated, {x, 20, 12.2});
+    add(repeated, {199.4, 23.1, 12.2});
+    EXPECT_TRUE(scan(repeated).empty());
+    for (auto &p : repeated.points) p.position.z += 20;
+    ASSERT_EQ(scan(repeated).size(), 1u); // 远离实际板面时不能套用板面噪声判断。
+    CloudData smallFace;
+    for (double x : {195.9, 197.6, 198.2, 199.4})
+        for (double y : {20., 23.1}) add(smallFace, {x, y, 12.2});
+    const auto shapes = scan(smallFace);
+    ASSERT_EQ(shapes.size(), 1u);
+    EXPECT_EQ(shapes.front().info.supportPoints, 8u);
+}
+
 TEST(ObstacleReconstruction, MetadataDisplayDeletionAndExchangeKeepObstacleSeparateFromWorkpiece)
 {
     const auto source = detail::modelFromShape(BRepPrimAPI_MakeBox(120, 20, 60).Shape(), "step", {}, {});
@@ -582,9 +606,46 @@ TEST(ObstacleReconstruction, LocalBoxConvertsNativeObstacleWithoutPlateSource)
     EXPECT_FALSE(model->summary().obstacleParts.at(id).boundingBox);
 }
 
+void expectBracketPair(const ModelSummary &model)
+{
+    EXPECT_TRUE(model.obstacleParts.empty());
+    EXPECT_EQ(model.solidCount, 10u);
+    EXPECT_EQ(model.plates.size(), 10u);
+    EXPECT_EQ(model.reconstructableParts.size(), 10u);
+    for (const std::string prefix : {"hbeam-1-", "hbeam-2-"})
+    {
+        SCOPED_TRACE(prefix);
+        for (const auto *role : {"web", "flange-bottom", "flange-top", "rib-1-right", "rib-2-right"})
+            EXPECT_TRUE(model.recognizedPartFrames.contains(prefix + role));
+        const auto web = std::ranges::find(model.plates, prefix + "web", &RecognizedPlate::id);
+        ASSERT_NE(web, model.plates.end());
+        ASSERT_EQ(web->holes.size(), 1u);
+        const auto &hole = web->holes.front();
+        EXPECT_NEAR(hole.radiusMm, 17, 1);
+        EXPECT_DOUBLE_EQ(hole.straightLengthMm, 0);
+        const auto arc = std::ranges::find_if(web->outline, [](const auto &edge) { return edge.arcMiddleMm.has_value(); });
+        ASSERT_NE(arc, web->outline.end());
+        EXPECT_NEAR(arc->arcMiddleMm->x, web->maximumMm.x, .1);
+        EXPECT_NEAR(arc->arcMiddleMm->x - hole.centerMm.x, 40, 3);
+        EXPECT_NEAR(arc->arcMiddleMm->z, hole.centerMm.z, 2);
+        EXPECT_NEAR(std::abs(arc->lastMm.z - arc->firstMm.z), 88, 4);
+        const auto shoulder = std::ranges::find_if(web->outline, [&](const auto &edge)
+        {
+            return edge.firstMm.z == web->minimumMm.z && edge.firstMm.x == edge.lastMm.x &&
+                   edge.lastMm.z > edge.firstMm.z;
+        });
+        ASSERT_NE(shoulder, web->outline.end());
+        EXPECT_NEAR(web->maximumMm.x - shoulder->firstMm.x, 95, 5);
+    }
+}
+
 TEST(ObstacleReconstruction, OptionalLocalScanRetainsObstacleGeometry)
 {
+#ifdef _WIN32
+    const auto input = _wgetenv(L"RM_OBSTACLE_SAMPLE_FILE");
+#else
     const auto input = std::getenv("RM_OBSTACLE_SAMPLE_FILE");
+#endif
     if (!input) GTEST_SKIP() << "Set RM_OBSTACLE_SAMPLE_FILE to validate a local scan.";
     CommandService service;
     ASSERT_EQ(finish(service, service.submitImport(std::filesystem::path(input))).state, TaskState::Succeeded);
@@ -603,16 +664,48 @@ TEST(ObstacleReconstruction, OptionalLocalScanRetainsObstacleGeometry)
     EXPECT_TRUE(snapshot.model->recognitionOptions.generateObstacles);
     EXPECT_EQ(snapshot.model->solidCount, workpiece->solidCount + snapshot.model->obstacleParts.size());
     EXPECT_EQ(snapshot.model->plates.size(), workpiece->plates.size());
-    const auto filename=std::filesystem::path(input).filename();
+    const auto filename = std::filesystem::path(input).filename();
+    const bool bracketPair = filename == u8"reverse_modeling_result-20260927-20-57-03两个牛腿1.pcd";
     if (filename=="reverse_modeling_result-20260922-08-17-37.pcd")
     {
         EXPECT_TRUE(snapshot.model->obstacleParts.empty());
         EXPECT_EQ(snapshot.model->solidCount,7);
         EXPECT_DOUBLE_EQ(snapshot.model->recognitionOptions.obstacleExclusionDistanceMm,1);
     }
+    else if (filename == u8"reverse_modeling_result-20260928-09-45-45四个小件-1.pcd")
+    {
+        const auto &model = *snapshot.model;
+        EXPECT_TRUE(model.obstacleParts.empty());
+        EXPECT_EQ(model.solidCount, 20u);
+        ASSERT_EQ(model.plates.size(), 20u);
+        EXPECT_EQ(model.recognizedPartFrames.size(), 20u);
+        EXPECT_EQ(model.reconstructableParts.size(), 20u);
+        for (int i = 1; i <= 4; ++i)
+        {
+            const auto prefix = "hbeam-" + std::to_string(i) + "-";
+            SCOPED_TRACE(prefix);
+            for (const auto *role : {"web", "flange-bottom", "flange-top", "rib-1-right", "rib-2-right"})
+            {
+                EXPECT_TRUE(model.recognizedPartFrames.contains(prefix + role));
+                EXPECT_EQ(std::count(model.reconstructableParts.begin(), model.reconstructableParts.end(), prefix + role), 1);
+            }
+            const auto first = std::ranges::find(model.plates, prefix + "rib-1-right", &RecognizedPlate::id);
+            const auto second = std::ranges::find(model.plates, prefix + "rib-2-right", &RecognizedPlate::id);
+            ASSERT_NE(first, model.plates.end());
+            ASSERT_NE(second, model.plates.end());
+            const double distance = (second->minimumMm.x + second->maximumMm.x - first->minimumMm.x - first->maximumMm.x) / 2;
+            EXPECT_NEAR(distance, i == 4 ? 200 : 100, 2);
+        }
+    }
+    else if (bracketPair)
+    {
+        EXPECT_EQ(snapshot.model->recognitionOptions.type, "hbeam");
+        expectBracketPair(*snapshot.model);
+        expectBracketPair(*workpiece);
+    }
     else EXPECT_FALSE(snapshot.model->obstacleParts.empty());
     // 用户验收样例：两端的四个扫描残差均不应成为障碍物，只保留梁外的两个物体。
-    if (std::filesystem::path(input).filename() == "reverse_modeling_result-20260922-08-17-37-1.pcd")
+    if (filename == "reverse_modeling_result-20260922-08-17-37-1.pcd")
     {
         EXPECT_EQ(snapshot.model->solidCount,9);
         EXPECT_EQ(snapshot.model->plates.size(),7);
@@ -660,6 +753,25 @@ TEST(ObstacleReconstruction, OptionalLocalScanRetainsObstacleGeometry)
         ASSERT_EQ(stepExport.state, TaskState::Succeeded) << stepExport.errorCode << ": " << stepExport.message;
         const auto cwrmExport = finish(service, service.submitExportCwrm(directory / "with-obstacles.cwrm", snapshot.revision));
         ASSERT_EQ(cwrmExport.state, TaskState::Succeeded) << cwrmExport.errorCode << ": " << cwrmExport.message;
+    }
+    if (bracketPair)
+    {
+        const auto otherTask = finish(service, service.submitLine("model.reconstruct --type other"));
+        ASSERT_EQ(otherTask.state, TaskState::Succeeded) << otherTask.message;
+        const auto other = service.project();
+        ASSERT_TRUE(other.model);
+        ASSERT_TRUE(other.recognition);
+        EXPECT_EQ(other.recognition->type, "other");
+        EXPECT_EQ(other.model->recognitionOptions.type, "other");
+        expectBracketPair(*other.model);
+        EXPECT_NEAR(other.model->volumeMm3, snapshot.model->volumeMm3, 1e-4);
+        if (const auto output = std::getenv("RM_OBSTACLE_ACCEPTANCE_DIR"))
+        {
+            const auto dir = std::filesystem::path(output);
+            std::ofstream(dir / "other-snapshot.json") << toJson(other).dump(2);
+            ASSERT_EQ(finish(service, service.submitExport(dir / "other.step", other.revision)).state, TaskState::Succeeded);
+            ASSERT_EQ(finish(service, service.submitExportCwrm(dir / "other.cwrm", other.revision)).state, TaskState::Succeeded);
+        }
     }
 }
 } // namespace

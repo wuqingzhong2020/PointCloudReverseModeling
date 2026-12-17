@@ -36,6 +36,7 @@ namespace
 {
 using Point = Eigen::Vector3d;
 using Key = std::array<std::int64_t, 3>;
+constexpr std::size_t minimumSupport = 8;
 Point point(Vec3 p) { return {p.x, p.y, p.z}; }
 void check(std::stop_token stop)
 {
@@ -264,6 +265,32 @@ class WorkpieceIndex
     }
 };
 
+// 线扫在板边折返时，同一位置可能重复采样几十次。仅在实际网格表面两倍
+// 噪声范围内，按不超过四分之一采样间距统计独立支持，保留有足够支持的小平面和远处物体。
+bool repeatedSurfaceReturns(const std::vector<Cell> &cells, const CloudData &cloud,
+    const std::vector<std::size_t> &nextPoint, const WorkpieceIndex &index,
+    double spacing, double noise, std::stop_token stop)
+{
+    if (cells.size() >= minimumSupport || !(noise > 0)) return false;
+    const double step = .25 * std::min(spacing, std::max(.25, noise));
+    Point low = cells.front().low;
+    for (const auto &cell : cells) low = low.cwiseMin(cell.low);
+    std::array<Key, minimumSupport> samples;
+    auto end = samples.begin();
+    for (const auto &cell : cells)
+        for (auto i = cell.firstPoint; i != std::numeric_limits<std::size_t>::max(); i = nextPoint[i])
+        {
+            if (i % 4096 == 0) check(stop);
+            const Point p = point(cloud.points[i].position);
+            if (!index.covers(p, 2 * noise)) return false;
+            const Key key = keyOf(p - low, step);
+            if (std::find(samples.begin(), end, key) != end) continue;
+            *end++ = key;
+            if (end == samples.end()) return false;
+        }
+    return true;
+}
+
 TopoDS_Shape envelope(std::vector<Cell> cells, double &resolution, double padding, Vec3 origin, std::stop_token stop)
 {
     // 大型地面/台架只在包络阶段合并体素，既限制凸包输入量，又包含全部原扫描范围。
@@ -398,14 +425,20 @@ std::vector<ObstacleShape> reconstructObstacleShapes(const CloudData &cloud, con
             continue;
         }
         Cell residual;
-        for (auto pointIndex = cell.firstPoint; pointIndex != std::numeric_limits<std::size_t>::max();
-             pointIndex = nextPoint[pointIndex])
+        for (auto pointIndex = cell.firstPoint; pointIndex != std::numeric_limits<std::size_t>::max();)
         {
+            const auto next = nextPoint[pointIndex];
             if (pointIndex % 4096 == 0) check(stop);
             const auto p = point(cloud.points[pointIndex].position);
             // 已归属钢板的连续扫描仍使用原有面噪声容差；独立物体仅按用户距离过滤。
             const double distance = workpieceGroup[i] ? std::max(exclusionDistanceMm, tolerance) : exclusionDistanceMm;
-            if (!index.covers(p, distance)) residual.add(p);
+            if (!index.covers(p, distance))
+            {
+                nextPoint[pointIndex] = residual.firstPoint;
+                residual.firstPoint = pointIndex;
+                residual.add(p);
+            }
+            pointIndex = next;
         }
         cell = std::move(residual);
     }
@@ -437,7 +470,9 @@ std::vector<ObstacleShape> reconstructObstacleShapes(const CloudData &cloud, con
         }
         // 独立物体保留距离过滤后的扫描范围。与工件连通的地面、夹具等仍需保留，
         // 但必须在更宽的扫描误差带以外有连续支持，避免生成板边噪声包络。
-        if (count < 8 || cells.size() < 3 || coreCount < 8 || coreCells < 3) continue;
+        if (count < minimumSupport || cells.size() < 3 || coreCount < minimumSupport || coreCells < 3) continue;
+        if (!workpieceGroup[seed] && recognition &&
+            repeatedSurfaceReturns(cells, cloud, nextPoint, index, spacing, noiseMm, stop)) continue;
         if (isPlateResidual(cells, count, cloud.originMm, recognition, workpieceGroup[seed], attachedTolerance,
             tolerance, std::max(.25, std::hypot(noiseMm, spacing)), std::max({.25, noiseMm, .5 * spacing}), stop)) continue;
         if (progress) progress(0.5 + 0.49 * seed / std::max<std::size_t>(1, keys.size()), "生成独立避障包络：" + std::to_string(result.size() + 1));

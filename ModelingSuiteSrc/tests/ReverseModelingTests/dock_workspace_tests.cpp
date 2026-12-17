@@ -37,6 +37,32 @@ void events()
 }
 QRect frame(QWidget *widget) { return QRect(widget->mapToGlobal(QPoint()), widget->size()); }
 
+TEST(ReconstructionPanelTest, WebOptionsAreVisibleForBothFlangedTemplates)
+{
+    reverse::tests::ensureTestApplication();
+    ReconstructionPanel panel;
+    auto *holes = panel.findChild<QCheckBox *>("parameters.recognizeWebHoles");
+    auto *minimum = panel.findChild<QDoubleSpinBox *>("parameters.minimumHoleRadiusMm");
+    auto *tolerance = panel.findChild<QDoubleSpinBox *>("parameters.endOverhangToleranceMm");
+    ASSERT_NE(holes, nullptr);
+    ASSERT_NE(minimum, nullptr);
+    ASSERT_NE(tolerance, nullptr);
+    for (const std::string type : {"hbeam", "tbar", "other"})
+    {
+        reverse::PlateBuildOptions options;
+        options.type = type;
+        panel.setOptions(options);
+        EXPECT_EQ(holes->isVisibleTo(&panel), type != "tbar");
+        EXPECT_EQ(tolerance->isVisibleTo(&panel), type != "tbar");
+        EXPECT_EQ(minimum->isVisibleTo(&panel), type != "tbar");
+        if (type == "tbar") continue;
+        EXPECT_TRUE(panel.options().recognizeWebHoles);
+        holes->click();
+        EXPECT_FALSE(panel.options().recognizeWebHoles);
+        EXPECT_FALSE(minimum->isEnabled());
+    }
+}
+
 TEST(ReconstructionPanelTest, ObstacleGenerationDefaultsOnAndCanBeDisabledAcrossTemplates)
 {
     reverse::tests::ensureTestApplication();

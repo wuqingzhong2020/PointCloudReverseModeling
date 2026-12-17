@@ -563,7 +563,7 @@
                 "other"
               ],
               "default": "hbeam",
-              "description": "重建工件类型。other 为俯视底板焊件，按直线/圆弧顶边垂直投影恢复连接。"
+              "description": "重建工件类型。hbeam 和 other 均可分件重建有腹板和两侧翼板的焊件。other 也支持单底板上的立板和围板。"
             },
             {
               "name": "obstacles",
@@ -671,7 +671,7 @@
               ],
               "default": 30.0,
               "unit": "mm",
-              "description": "端部突出容差"
+              "description": "仅收齐两翼板外的全宽腹板直端。保留有点云支持的局部突出，设为 0 关闭收齐。"
             },
             {
               "name": "web_holes",

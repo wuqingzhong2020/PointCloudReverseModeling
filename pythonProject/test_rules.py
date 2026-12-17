@@ -28,6 +28,7 @@ FILE_RULES: dict[str, str] = {
     "ReverseModeling/execCommonds/*": "CommandGeneration CommandHelp",
 
     # 公共数据、命令与工程状态
+    "ReverseModeling/core/PlateIds.h": "PlateRecognition ModelDisplay PointModeling SectionPlane",
     "ReverseModeling/core/Types.h": "Geometry CommandService ProjectHistoryTest ModelDisplay",
     "ReverseModeling/core/ReferencePlane.h": "ReferencePlane SectionPlane ReferencePlaneCommands",
     "ReverseModeling/core/PlateEditing.h": "PlateEditing CrossPlate EndCapPlate PlateGeneration",
@@ -49,13 +50,16 @@ FILE_RULES: dict[str, str] = {
     # 点云、识别、建模及文件交换
     "ReverseModeling/geometry/PointCloud.*": "PointCloud CloudImportCommands CloudTransactions CloudCancellation",
     "ReverseModeling/geometry/CloudEditing.*": "CloudEditing CloudCommands CloudEditCommands CloudTransactions CloudCancellation",
-    "ReverseModeling/geometry/BeamModel.*": "Geometry PlateRecognition OverheadScan TBarRecognition OtherModelRecognition",
-    "ReverseModeling/geometry/PlateRecognition.*": "PlateRecognition OverheadScan ObservedWebHoles",
-    "ReverseModeling/geometry/ObservedWebHoles.*": "ObservedWebHoles PlateRecognition",
-    "ReverseModeling/geometry/ScanProfile.*": "ScanProfile OverheadScan PlateRecognition",
+    "ReverseModeling/geometry/BeamModel.*": "Geometry PlateRecognition OverheadScan ObservedWebHoles TBarRecognition OtherModelRecognition",
+    "ReverseModeling/geometry/PlateRecognition.* ReverseModeling/geometry/HBeamGroups.*":
+        "PlateRecognition OverheadScan ObservedWebHoles ObstacleReconstruction OtherModelRecognition",
+    "ReverseModeling/geometry/ObservedWebHoles.* ReverseModeling/geometry/ObservedWebEnds.*":
+        "ObservedWebHoles PlateRecognition OverheadScan OtherModelRecognition ObstacleReconstruction",
+    "ReverseModeling/geometry/ScanProfile.*": "ScanProfile OverheadScan PlateRecognition ObservedWebHoles OtherModelRecognition",
     "ReverseModeling/geometry/RecognizedShape.*": "PlateRecognition ObservedWebHoles OtherModelRecognition TBarRecognition",
     "ReverseModeling/geometry/TBarRecognition.*": "TBarRecognition",
-    "ReverseModeling/geometry/OtherModelRecognition.* ReverseModeling/geometry/EnclosureThickness.*": "OtherModelRecognition",
+    "ReverseModeling/geometry/OtherModelRecognition.*": "OtherModelRecognition ObservedWebHoles ObstacleReconstruction",
+    "ReverseModeling/geometry/EnclosureThickness.*": "OtherModelRecognition",
     "ReverseModeling/geometry/ObstacleReconstruction.*": "ObstacleReconstruction OtherModelRecognition TBarRecognition",
     "ReverseModeling/geometry/ModelReconstruction.*": "LocalReconstruction ObstacleReconstruction PointModeling",
     "ReverseModeling/geometry/LocalReconstruction.* ReverseModeling/workbench/LocalReconstructionTool.*": "LocalReconstruction",

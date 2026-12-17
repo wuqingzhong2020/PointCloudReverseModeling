@@ -206,6 +206,8 @@ json toJson(const ProjectSnapshot& project) {
                                  {"scanSpacingMm", project.recognition->scanSpacingMm},
                                  {"surfaceNoiseMm", project.recognition->surfaceNoiseMm},
                                  {"contourToleranceMm", project.recognition->contourToleranceMm}};
+        for (const auto &[id, frame] : project.recognition->plateFrames)
+            result["recognition"]["plateFrames"][id] = frameJson(frame);
     }
     if (project.lastExport) {
         const auto& e = *project.lastExport;

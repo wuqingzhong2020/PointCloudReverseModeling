@@ -6,13 +6,18 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <set>
 #include <stdexcept>
 
+#include <QTableWidget>
+#include <QTreeWidget>
 #include <gtest/gtest.h>
 
+#include "TestApplication.h"
 #include "geometry/Geometry.h"
 #include "workbench/ModelDisplayData.h"
+#include "workbench/ModelInspector.h"
 #include "workbench/ModelLabelVisibility.h"
 #include "workbench/PointCloudDisplayData.h"
 
@@ -112,6 +117,115 @@ TEST(ModelDisplay, PreservesPartMembershipAndModelMeasurements)
     }
     EXPECT_EQ(colors.size(), 1u); // 未选中的各部件统一灰色，由真实拓扑轮廓区分。
     EXPECT_EQ(*colors.begin(), ModelColors::surface);
+}
+
+TEST(ModelDisplay, MultiBeamLabelsKeepLocalFrameAndStaggeredAnchorPositions)
+{
+    const BeamFrame frame{{1000, -400, 200}, {0, 1, 0}, {-1, 0, 0}, {0, 0, 1}};
+    const auto beam = buildBeam(frame, BeamParameters{100, 40, 60, 4.25, 5.5, 3.75, {25}, false, false});
+    auto mesh = beam->mesh();
+    auto summary = beam->summary();
+    const auto original = makeModelDisplayParts(mesh, summary, frame.originMm);
+    summary.fromPointCloud = true;
+    summary.frame = {};
+    for (std::size_t i = 0; i < original.size(); ++i)
+    {
+        auto &plate = summary.plates.emplace_back();
+        plate.id = "hbeam-2-" + original[i].id;
+        plate.normalAxis = original[i].id == "web" ? 1 : original[i].id.starts_with("flange-") ? 2 : 0;
+        plate.thicknessMm = original[i].thicknessMm;
+        summary.recognizedPartFrames[plate.id] = frame;
+        mesh.partIds[i] = summary.partIds[i] = plate.id;
+    }
+    const auto grouped = makeModelDisplayParts(mesh, summary, frame.originMm);
+    ASSERT_EQ(grouped.size(), original.size());
+    for (std::size_t i = 0; i < original.size(); ++i)
+    {
+        EXPECT_EQ(grouped[i].id, "hbeam-2-" + original[i].id);
+        EXPECT_EQ(grouped[i].thicknessMm, original[i].thicknessMm);
+        for (std::size_t side = 0; side < 2; ++side)
+        {
+            const auto &actual = grouped[i].labelFaces[side];
+            const auto &expected = original[i].labelFaces[side];
+            EXPECT_DOUBLE_EQ(actual.position.x, expected.position.x);
+            EXPECT_DOUBLE_EQ(actual.position.y, expected.position.y);
+            EXPECT_DOUBLE_EQ(actual.position.z, expected.position.z);
+            EXPECT_DOUBLE_EQ(actual.normal.x, expected.normal.x);
+            EXPECT_DOUBLE_EQ(actual.normal.y, expected.normal.y);
+            EXPECT_DOUBLE_EQ(actual.normal.z, expected.normal.z);
+        }
+    }
+}
+
+TEST(ModelDisplay, InspectorGroupsFourBeamsAndSelectsOnlyTheirParts)
+{
+    reverse::tests::ensureTestApplication();
+    QWidget parent;
+    ModelInspector inspector(&parent);
+    ProjectSnapshot project;
+    auto model = std::make_shared<ModelSummary>();
+    auto mesh = std::make_shared<MeshData>();
+    project.model = model;
+    project.mesh = mesh;
+    model->fromPointCloud = true;
+    // 交错的部件顺序不能改变工件归属，障碍物保持独立。
+    model->partIds = {"hbeam-1-web", "hbeam-2-web", "hbeam-3-web", "hbeam-4-web",
+                      "hbeam-2-flange-top", "hbeam-1-flange-bottom", "hbeam-3-flange-bottom",
+                      "hbeam-4-rib-1-right-mirror", "obstacle-1"};
+    mesh->partIds = model->partIds;
+    model->obstacleParts["obstacle-1"] = {};
+    mesh->vertices = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}};
+    for (std::uint32_t i = 0; i < mesh->partIds.size(); ++i)
+    {
+        mesh->triangles.push_back({0, 1, 2});
+        mesh->trianglePartIndices.push_back(i);
+        if (model->obstacleParts.contains(mesh->partIds[i])) continue;
+        auto &plate = model->plates.emplace_back();
+        plate.id = mesh->partIds[i];
+        plate.thicknessMm = 8;
+    }
+    inspector.setProject(project);
+    auto *tree = inspector.tree();
+    auto *root = tree->topLevelItem(0)->child(0);
+    ASSERT_EQ(root->childCount(), 5);
+    EXPECT_TRUE(root->text(0).contains(QStringLiteral("4 件")));
+    EXPECT_EQ(root->child(4)->text(0), QStringLiteral("障碍物 1"));
+    for (int i = 0; i < 4; ++i)
+    {
+        auto *beam = root->child(i);
+        ASSERT_EQ(beam->childCount(), 2);
+        EXPECT_EQ(beam->text(0), QStringLiteral("H 型钢焊件 %1").arg(i + 1));
+        EXPECT_EQ(beam->child(0)->text(0), QStringLiteral("底板 / 腹板"));
+    }
+    EXPECT_EQ(root->child(3)->child(1)->text(0), QStringLiteral("肋板 1 / 筋板（右侧）（镜像）"));
+
+    std::vector<std::string> selected;
+    inspector.onPartsSelected = [&](const auto &ids) { selected = ids; };
+    tree->setCurrentItem(root->child(1), 0, QItemSelectionModel::ClearAndSelect);
+    EXPECT_EQ(selected, (std::vector<std::string>{"hbeam-2-web", "hbeam-2-flange-top"}));
+    root->child(1)->child(0)->setSelected(true);
+    EXPECT_EQ(selected.size(), 2u);
+    root->child(0)->child(0)->setSelected(true);
+    EXPECT_EQ(selected.size(), 3u);
+    EXPECT_NE(std::find(selected.begin(), selected.end(), "hbeam-1-web"), selected.end());
+
+    root->child(2)->setExpanded(false);
+    inspector.selectPart("hbeam-3-web");
+    EXPECT_TRUE(root->child(2)->isExpanded());
+    EXPECT_EQ(tree->currentItem(), root->child(2)->child(0));
+    EXPECT_EQ(tree->selectedItems().size(), 1);
+    EXPECT_EQ(inspector.properties()->findItems(QStringLiteral("hbeam-3-web"), Qt::MatchExactly).size(), 1);
+    EXPECT_EQ(inspector.properties()->findItems(QStringLiteral("H 型钢焊件 3"), Qt::MatchExactly).size(), 1);
+
+    const auto single = buildBeam({}, BeamParameters{100, 40, 60, 4, 5, 0, {}, false});
+    project.model = std::make_shared<ModelSummary>(single->summary());
+    project.mesh = std::make_shared<MeshData>(single->mesh());
+    inspector.setProject(project);
+    root = tree->topLevelItem(0)->child(0);
+    EXPECT_EQ(root->childCount(), 3);
+    inspector.selectPart("web");
+    EXPECT_EQ(tree->currentItem()->parent(), root);
+    EXPECT_EQ(tree->currentItem()->text(0), QStringLiteral("底板 / 腹板"));
 }
 
 TEST(ModelDisplay, KeepsColorsAndLabelsWhenPartOrderingChanges)

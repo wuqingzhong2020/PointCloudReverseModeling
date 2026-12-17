@@ -175,6 +175,36 @@ TEST(PointModeling, DefaultCutPreservesBaseWhileAllScopeRemovesIt)
     EXPECT_EQ(source->summary().partIds.size(), 3u);
 }
 
+TEST(PointModeling, DefaultCutPreservesAllHBeamWebsAndRemovesTheirFlanges)
+{
+    PlateRecognition recognition;
+    for (int index = 1; index <= 2; ++index)
+    {
+        const auto prefix = "hbeam-" + std::to_string(index) + "-";
+        const BeamFrame frame{{index * 200.0, 0, 0}};
+        recognition.plates.push_back({prefix + "web", {-50, 0, -25}, {50, 4, 25}, 1, 4.0});
+        recognition.plates.push_back({prefix + "flange-bottom", {-50, 0, -30}, {50, 40, -25}, 2, 5.0});
+        recognition.plates.push_back({prefix + "flange-top", {-50, 0, 25}, {50, 40, 30}, 2, 5.0});
+        for (const auto *suffix : {"web", "flange-bottom", "flange-top"})
+            recognition.plateFrames.emplace_back(prefix + suffix, frame);
+    }
+    const auto source = buildRecognizedPlates(recognition);
+    ASSERT_EQ(source->summary().solidCount, 6u);
+    auto cut = rectangle();
+    cut.cut = true;
+    cut.method = "diagonal";
+    cut.width = 0;
+    cut.height = 100;
+    cut.points = {{100, -10, 50}, {500, 50, 50}};
+    const auto retained = buildModelByPoints(source.get(), cut);
+    const std::vector<std::string> webs{"hbeam-1-web", "hbeam-2-web"};
+    EXPECT_EQ(retained->summary().partIds, webs);
+    EXPECT_EQ(retained->mesh().partIds, webs);
+    EXPECT_NEAR(retained->summary().volumeMm3, 2 * 100 * 4 * 50, 1e-6);
+    cut.cutScope = "all";
+    EXPECT_TRUE(buildModelByPoints(source.get(), cut)->summary().partIds.empty());
+}
+
 TEST(PointModeling, ExtrudesToReferenceFromBothSidesOfTiltedPlane)
 {
     const Vec3 origin{1e6, -2e6, 3e6};
