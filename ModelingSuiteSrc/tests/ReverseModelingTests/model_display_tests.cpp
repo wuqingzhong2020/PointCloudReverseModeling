@@ -157,6 +157,39 @@ TEST(ModelDisplay, MultiBeamLabelsKeepLocalFrameAndStaggeredAnchorPositions)
     }
 }
 
+TEST(ModelDisplay, InspectorKeepsDifferentWeldmentTypesInSeparateSelectableGroups)
+{
+    reverse::tests::ensureTestApplication();
+    QWidget parent;
+    ModelInspector inspector(&parent);
+    ProjectSnapshot project;
+    auto model = std::make_shared<ModelSummary>();
+    auto mesh = std::make_shared<MeshData>();
+    project.model = model;
+    project.mesh = mesh;
+    model->partIds = {"tbar-1-base", "hbeam-1-web", "other-1-base", "tbar-1-web", "other-1-wall-2"};
+    mesh->partIds = model->partIds;
+    mesh->vertices = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}};
+    for (std::uint32_t i = 0; i < mesh->partIds.size(); ++i)
+    {
+        mesh->triangles.push_back({0, 1, 2});
+        mesh->trianglePartIndices.push_back(i);
+    }
+    inspector.setProject(project);
+    auto *tree = inspector.tree();
+    auto *root = tree->topLevelItem(0)->child(0);
+    ASSERT_EQ(root->childCount(), 3);
+    EXPECT_EQ(root->child(0)->text(0), QStringLiteral("T 排焊件 1"));
+    EXPECT_EQ(root->child(1)->text(0), QStringLiteral("H 型钢焊件 1"));
+    EXPECT_EQ(root->child(2)->text(0), QStringLiteral("其他焊件 1"));
+    std::vector<std::string> selected;
+    inspector.onPartsSelected = [&](const auto &ids) { selected = ids; };
+    tree->setCurrentItem(root->child(0), 0, QItemSelectionModel::ClearAndSelect);
+    EXPECT_EQ(selected, (std::vector<std::string>{"tbar-1-base", "tbar-1-web"}));
+    tree->setCurrentItem(root->child(2), 0, QItemSelectionModel::ClearAndSelect);
+    EXPECT_EQ(selected, (std::vector<std::string>{"other-1-base", "other-1-wall-2"}));
+}
+
 TEST(ModelDisplay, InspectorGroupsFourBeamsAndSelectsOnlyTheirParts)
 {
     reverse::tests::ensureTestApplication();

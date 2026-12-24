@@ -20,9 +20,13 @@ model.reconstruct --end-tolerance 30 --mirror false
 project.snapshot
 model.export_step "D:/data/result.step"
 cloud.export "D:/data/result.pcd"
+cloud.export "D:/data/result64.pcd" --precision double
+cloud.convert_precision "D:/data/result64.pcd" "D:/data/result32.pcd" --precision single
 ```
 
-点云默认单位是 mm。STEP/CWRM 仅导入模型时，`cloud.export` 不可用；可用 `model.export_pcd` 从模型表面采样生成 PCD。`model.export_cwrm` 导出当前模型；`file.convert` 独立转换模型文件，禁止 PCD 输入（包括 PCD 转 PCD），正常点云导入导出不受影响。文件读取、建模、导出失败均保留错误码；具体几何行为沿用现有业务模块。
+点云默认单位是 mm。`cloud.export` 导出工程点云，只有 STEP/CWRM 模型时可用 `model.export_pcd` 从模型表面采样生成 PCD。`model.export_cwrm` 导出当前模型。`file.convert` 独立转换模型文件，输入仅支持 STEP/STP、CWRM。上述命令输出 PCD 时遵循“工作区 → 参数设置 → 点云导出精度”，初始为单精度。可用 `--precision single` 或 `--precision double` 指定本次精度。
+
+已有 PCD 可直接用 `cloud.convert_precision` 另存为新 PCD，无需导入。省略 `--precision` 时，原文件的 XYZ 为单精度就转为双精度，为双精度就转为单精度。XYZ 使用混合浮点精度时需指定目标。降为单精度可能产生舍入误差。Python 示例为 `rm.execute("cloud.convert_precision", "D:/data/in.pcd", "D:/data/out.pcd", precision="single")`。
 
 工具面板中的预览、板件适用性检查及参数提交失败，也会在命令窗口显示操作名称和具体原因；例如“生成下底板预览（部件 imported-part-3）失败：单块水平板方式：板件偏离水平 90.000°，超过 5° 容差；请切换生成方式、重新选板或旋转板件后重试。”。圆角/倒角、开孔、修改板厚、外扩轮廓、贴板/底板生成，以及移动/旋转、基准面的本地错误使用同一日志出口。预览失败不修改模型、不加入命令历史或录制脚本；主动取消预览不报生成失败。正式应用命令的失败只报告一次。
 

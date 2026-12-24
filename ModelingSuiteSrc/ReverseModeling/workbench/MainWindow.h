@@ -65,6 +65,8 @@ class MainWindow final : public SARibbonMainWindow
     void exportAndExit();
     void continueStartup();
     void exportCloud();
+    void editParameterSettings();
+    void convertCloudPrecision();
     void evaluateDeviation();
     void pollTask();
     void updateActions();

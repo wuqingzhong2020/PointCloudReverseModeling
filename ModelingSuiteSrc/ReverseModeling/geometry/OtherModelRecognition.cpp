@@ -484,15 +484,22 @@ std::optional<RecognizedPlate> straightPlate(const std::vector<P> &points, doubl
 PlateRecognition recognizeOtherModel(const CloudData &cloud, std::stop_token stop, const ProgressCallback &progress)
 {
     check(stop);
-    if (cloud.points.size() < 200)
-    {
-        throw GeometryError("insufficient_evidence", "其他模型至少需要 200 个点及可见主底板。");
-    }
     if (progress) progress(0, "其他模型：检查独立焊件和两侧翼板");
     if (auto flanged = detail::tryFlangedWeldments(cloud, stop))
     {
         if (progress) progress(1, "其他模型：带翼板焊件识别完成");
         return std::move(*flanged);
+    }
+    return detail::recognizeUprightWeldment(cloud, stop, progress);
+}
+
+PlateRecognition detail::recognizeUprightWeldment(const CloudData &cloud, std::stop_token stop,
+                                                   const ProgressCallback &progress)
+{
+    check(stop);
+    if (cloud.points.size() < 200)
+    {
+        throw GeometryError("insufficient_evidence", "其他模型至少需要 200 个点及可见主底板。");
     }
     PlateRecognition result;
     result.type = "other";

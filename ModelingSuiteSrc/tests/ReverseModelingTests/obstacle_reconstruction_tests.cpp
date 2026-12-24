@@ -756,6 +756,14 @@ TEST(ObstacleReconstruction, OptionalLocalScanRetainsObstacleGeometry)
     }
     if (bracketPair)
     {
+        const auto autoTask = finish(service, service.submitLine("model.reconstruct --type auto"));
+        ASSERT_EQ(autoTask.state, TaskState::Succeeded) << autoTask.message;
+        const auto automatic = service.project();
+        ASSERT_TRUE(automatic.model && automatic.recognition && automatic.committedRecognitionOptions);
+        EXPECT_EQ(automatic.committedRecognitionOptions->type, "auto");
+        EXPECT_EQ(automatic.recognition->type, "hbeam");
+        expectBracketPair(*automatic.model);
+        EXPECT_NEAR(automatic.model->volumeMm3, snapshot.model->volumeMm3, 1e-4);
         const auto otherTask = finish(service, service.submitLine("model.reconstruct --type other"));
         ASSERT_EQ(otherTask.state, TaskState::Succeeded) << otherTask.message;
         const auto other = service.project();

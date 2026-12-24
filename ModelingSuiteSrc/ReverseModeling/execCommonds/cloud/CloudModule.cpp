@@ -9,6 +9,7 @@
 #include "cloud/RedoCommand.h"
 #include "cloud/ResetCommand.h"
 #include "cloud/ExportCommand.h"
+#include "cloud/ConvertPrecisionCommand.h"
 namespace rmcmd::cloud
 {
 void registerCloudModule(rm::CommandManager &manager)
@@ -22,5 +23,6 @@ void registerCloudModule(rm::CommandManager &manager)
     RedoCommand::registerDefinition(manager);
     ResetCommand::registerDefinition(manager);
     ExportCommand::registerDefinition(manager);
+    ConvertPrecisionCommand::registerDefinition(manager);
 }
 }

@@ -221,6 +221,10 @@ struct CommandService::Impl
     rm::ValidatedCommand absoluteCommand(const rm::ValidatedCommand &command)
     {
         auto recorded = command;
+        // 录制时固定本次导出精度，避免回放依赖另一台机器的参数设置。
+        if ((command.name == "cloud.export" || command.name == "model.export_pcd" || command.name == "file.convert") &&
+            !recorded.arguments.contains("precision"))
+            recorded.arguments["precision"] = cloudPrecisionName(operations.cloudExportPrecision());
         const auto &definition = manager.definitions().at(recorded.name);
         for (const auto &parameter : definition.parameters)
         {
@@ -644,6 +648,14 @@ std::string CommandService::submitExportAndExit(std::uint64_t expectedRevision)
     return state->submit(
         "ExportAndExit", expectedRevision, [state](const auto &context, auto &)
         { return state->manager.execute("project.export_and_exit", {}, {}, context); }, std::move(echo), true);
+}
+void CommandService::setCloudExportPrecision(CloudPrecision precision)
+{
+    impl_->operations.setCloudExportPrecision(precision);
+}
+CloudPrecision CommandService::cloudExportPrecision() const
+{
+    return impl_->operations.cloudExportPrecision();
 }
 std::string CommandService::submitCommand(std::string name, rm::Array positional, rm::Arguments options,
                                           std::optional<std::uint64_t> revision)

@@ -13,6 +13,7 @@
 #include <QProgressBar>
 #include <QTreeWidget>
 
+#include "commands/CommandDetails.h"
 #include "commands/SectionPlane.h"
 #include "core/PlateIds.h"
 #include "workbench/CommandConsoleWidget.h"
@@ -69,6 +70,8 @@ void MainWindow::updateActions()
     const auto project = state_->service.project();
     auto &actions = *state_->actions;
     actions.get(ActionId::Open)->setEnabled(idle);
+    actions.get(ActionId::ParameterSettings)->setEnabled(idle);
+    actions.get(ActionId::ConvertCloudPrecision)->setEnabled(idle);
     actions.get(ActionId::ShowCloud)->setEnabled(idle);
     const bool cloudAvailable =
         idle && project.cloud && !project.cloud->points.empty() && actions.get(ActionId::ShowCloud)->isChecked();
@@ -353,7 +356,10 @@ void MainWindow::refreshDisplay(bool fitView)
 
 void MainWindow::refreshProjectPanels()
 {
-    state_->inspector->setProject(state_->service.project());
+    const auto project = state_->service.project();
+    state_->sourcePath->setSourcePath(uiText(project.sourcePathUtf8));
+    state_->inspector->setProject(project);
+    state_->parameters->setDetectionSummary(uiText(detectedWorkpieces(project)));
 }
 
 void MainWindow::restoreCommittedParameters()
@@ -363,7 +369,8 @@ void MainWindow::restoreCommittedParameters()
     state_->viewport->setMeasurementEnabled(false);
     state_->actions->get(ActionId::Measure)->setChecked(false);
     state_->parameters->setOptions(project.committedRecognitionOptions.value_or(
-        project.model && project.model->fromPointCloud ? project.model->recognitionOptions : PlateBuildOptions{}));
+        project.model && project.model->fromPointCloud ? project.model->recognitionOptions
+                                                       : ReconstructionPanel::defaultOptions()));
     state_->parametersDirty = !project.model;
 }
 
@@ -509,10 +516,7 @@ void MainWindow::pollTask()
                 {
                     state_->recentFiles->recordOpened(uiText(project.sourcePathUtf8));
                 }
-                state_->parameters->setOptions(project.committedRecognitionOptions.value_or(
-                    project.model && project.model->fromPointCloud ? project.model->recognitionOptions
-                                                                   : PlateBuildOptions{}));
-                state_->parametersDirty = !project.model;
+                restoreCommittedParameters();
                 if (operation == State::Operation::EditCloud)
                     state_->status->setText(QStringLiteral("当前点数：%1").arg(project.cloud->points.size()));
                 refreshDisplay(operation == State::Operation::Import);
@@ -524,8 +528,7 @@ void MainWindow::pollTask()
             else if (operation == State::Operation::Import && project.model)
             {
                 state_->recentFiles->recordOpened(uiText(project.sourcePathUtf8));
-                state_->parametersDirty = false;
-                state_->parameters->setOptions({});
+                restoreCommittedParameters();
                 state_->actions->get(ActionId::ShowModel)->setChecked(true);
                 refreshDisplay(true);
             }

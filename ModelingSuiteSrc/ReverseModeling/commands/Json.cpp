@@ -3,6 +3,7 @@
  * 实现版本化 JSON 摘要与辅助建模参数读取，避免将点云大数组和第三方对象传入命令消息。
  */
 #include "commands/Json.h"
+#include "core/PlateIds.h"
 #include "geometry/Geometry.h"
 
 #include <cmath>
@@ -29,6 +30,11 @@ json platesJson(const std::vector<RecognizedPlate> &plates) {
             {"thicknessMm", plate.thicknessMm ? json(*plate.thicknessMm) : json(nullptr)},
             {"thicknessSpreadMm", plate.thicknessSpreadMm}, {"supportPoints", plate.supportPoints},
             {"method", plate.method}});
+        if (const auto prefix = workpiecePrefix(plate.id); !prefix.empty())
+        {
+            result.back()["workpieceId"] = prefix.substr(0, prefix.size() - 1);
+            result.back()["workpieceType"] = prefix.substr(0, prefix.find('-'));
+        }
         auto &holes = result.back()["holes"] = json::array();
         for (const auto &hole : plate.holes)
             holes.push_back({{"kind", hole.straightLengthMm > 0 ? "slot" : "circle"},
@@ -193,6 +199,8 @@ json toJson(const ProjectSnapshot& project) {
                 {"maximumBaseWidthMm", m.recognitionOptions.maximumBaseWidthMm},
                 {"generateObstacles", m.recognitionOptions.generateObstacles},
                 {"obstacleExclusionDistanceMm", m.recognitionOptions.obstacleExclusionDistanceMm}};
+            if (project.committedRecognitionOptions)
+                result["model"]["recognitionOptions"]["requestedType"] = project.committedRecognitionOptions->type;
             for (const auto &[id, frame] : m.recognizedPartFrames)
                 result["model"]["recognizedPartFrames"][id] = frameJson(frame);
             result["model"]["warnings"] = m.warnings;
@@ -218,7 +226,8 @@ json toJson(const ProjectSnapshot& project) {
     if (project.lastCloudExport) {
         const auto& e = *project.lastCloudExport;
         result["pcd"] = {{"path", project.exportedCloudPathUtf8}, {"pointCount", e.pointCount},
-            {"fileBytes", e.fileBytes}, {"hasIntensity", e.hasIntensity}, {"lengthUnit", "mm"}};
+            {"fileBytes", e.fileBytes}, {"hasIntensity", e.hasIntensity}, {"lengthUnit", "mm"},
+            {"precision", cloudPrecisionName(e.precision)}};
     }
     if (project.deviation) {
         const auto& d = *project.deviation;

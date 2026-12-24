@@ -4,6 +4,7 @@
  */
 #pragma once
 
+#include <QLabel>
 #include <QWidget>
 
 #include "core/Types.h"
@@ -12,19 +13,34 @@
 class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
-class QLabel;
 class QPushButton;
 class QStackedWidget;
 
 namespace reverse::workbench
 {
+class SourcePathLabel final : public QLabel
+{
+  public:
+    explicit SourcePathLabel(QWidget *parent = nullptr);
+    void setSourcePath(const QString &path);
+
+  protected:
+    void resizeEvent(QResizeEvent *event) override;
+
+  private:
+    void updateText();
+    QString m_path;
+};
+
 class ReconstructionPanel final : public QWidget
 {
     Q_OBJECT
   public:
     explicit ReconstructionPanel(QWidget *parent = nullptr);
+    static PlateBuildOptions defaultOptions() { return {.type = "auto"}; }
     PlateBuildOptions options() const;
     void setOptions(const PlateBuildOptions &options);
+    void setDetectionSummary(const QString &summary);
     void acceptEdits();
     bool hasEdits() const;
     void setEditable(bool editable);
@@ -36,6 +52,7 @@ class ReconstructionPanel final : public QWidget
 
   private:
     QComboBox *m_template{}, *m_tbarPreset{}, *m_support{};
+    QLabel *m_autoInfo{};
     QWidget *m_hOptions{}, *m_tbarOptions{}, *m_otherOptions{};
     QCheckBox *m_regular{}, *m_projection{}, *m_perpendicular{};
     QDoubleSpinBox *m_slotWidth{}, *m_baseWidth{};

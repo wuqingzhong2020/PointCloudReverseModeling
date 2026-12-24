@@ -325,6 +325,8 @@ void MainWindow::initializeRibbonAndStatus()
     state_->recentFiles = new RecentFilesMenu(this);
     buildRibbon(ribbonBar(), actions, state_->workspace->windowMenu(), state_->recentFiles);
     state_->status = new QLabel(QStringLiteral("就绪"), this);
+    state_->status->setMinimumWidth(120);
+    state_->sourcePath = new SourcePathLabel(this);
     state_->progress = new QProgressBar(this);
     state_->progress->setRange(0, 1000);
     state_->progress->setFixedWidth(180);
@@ -332,7 +334,8 @@ void MainWindow::initializeRibbonAndStatus()
     auto *cancel = new QToolButton(this);
     cancel->setDefaultAction(actions.get(CancelTask));
     cancel->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    statusBar()->addWidget(state_->status, 1);
+    statusBar()->addWidget(state_->status);
+    statusBar()->addPermanentWidget(state_->sourcePath, 1);
     statusBar()->addPermanentWidget(state_->progress);
     statusBar()->addPermanentWidget(cancel);
 }

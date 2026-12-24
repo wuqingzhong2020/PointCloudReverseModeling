@@ -11,7 +11,6 @@
 #include "geometry/CloudEditing.h"
 #include "geometry/Geometry.h"
 #include "geometry/TBarRecognition.h"
-#include "geometry/OtherModelRecognition.h"
 #include "geometry/ModelExchange.h"
 #include "geometry/ReferencePlane.h"
 #include <cctype>
@@ -560,21 +559,17 @@ std::string ProjectOperations::submitRecognizedReconstruct(const PlateBuildOptio
     }
     if (!snapshot.cloud || (options.type != "other" && !snapshot.estimate))
         throw GeometryError("no_cloud", "请先导入有有效点的点云。");
+    // 即使自判断只识别到 H 型钢，也可能已滤掉其他独立点群，不能复用为强制模板的整云结果。
+    const bool fromAuto = snapshot.committedRecognitionOptions && snapshot.committedRecognitionOptions->type == "auto";
     auto *state = impl_.get();
     return state->runOperation(expectedRevision,
-                         [state, cloud = snapshot.cloud, cached = snapshot.recognition,
+                         [state, cloud = snapshot.cloud, cached = fromAuto ? std::nullopt : snapshot.recognition,
                           estimate = snapshot.estimate.value_or(BeamEstimate{}),
                           options, expectedRevision](auto stop, const auto &progress) {
                              const ProgressCallback recognizeProgress = [&](double p, auto message) {
                                  progress(0.3 * p, message);
                              };
-                             auto recognition = options.type == "other"
-                                                    ? recognizeOtherModel(*cloud, stop, recognizeProgress)
-                                                : options.type == "tbar"
-                                                    ? recognizeTBar(*cloud, estimate, options, stop, recognizeProgress)
-                                                : cached && cached->type == "hbeam"
-                                                    ? *cached
-                                                    : recognizePlates(*cloud, estimate, stop, recognizeProgress);
+                             auto recognition = recognizeWorkpiece(*cloud, estimate, options, cached, stop, recognizeProgress);
                              const double plateWeight = options.generateObstacles ? 0.25 : 0.65;
                              auto model = buildRecognizedPlates(recognition, options, stop,
                                  [&](double p, auto message) { progress(0.3 + plateWeight * p, message); });
@@ -598,11 +593,8 @@ std::string ProjectOperations::submitRecognizedReconstruct(const PlateBuildOptio
                              next.exportedPathUtf8.clear();
                              next.committedParameters.reset();
                              next.committedRecognitionOptions = options;
-                             next.recognition = recognition;
-                             if (options.type == "other")
-                             {
-                                 next.warnings = model->summary().warnings;
-                             }
+                             next.recognition = std::move(recognition);
+                             next.warnings = model->summary().warnings;
                              state->commitEdit(std::move(next), std::move(model), "重建模型");
                              lock.unlock();
                              state->reportModelCommit("重建模型", expectedRevision + 1, partCount);
@@ -880,7 +872,8 @@ void ProjectOperations::exportCwrmModel(const std::filesystem::path &path, std::
         impl_->project.exportedPathUtf8 = utf8Path(target);
     });
 }
-void ProjectOperations::exportSampledModel(const std::filesystem::path &path, double spacing, std::uint64_t revision)
+void ProjectOperations::exportSampledModel(const std::filesystem::path &path, double spacing, std::uint64_t revision,
+                                           CloudPrecision precision)
 {
     std::shared_ptr<const Model> model;
     { std::lock_guard lock(impl_->stateMutex); model = impl_->model; }
@@ -888,21 +881,37 @@ void ProjectOperations::exportSampledModel(const std::filesystem::path &path, do
     const auto target = std::filesystem::absolute(path);
     (void)impl_->runOperation(revision, [&](auto stop, const auto &progress) {
         const auto cloud = sampleModelSurface(*model, spacing, stop, [&](double p, auto m) { progress(p*0.5,m); });
-        const auto result = exportPointCloud(*cloud, target, stop, [&](double p, auto m) { progress(0.5+p*0.5,m); });
+        const auto result = exportPointCloud(*cloud, target, stop,
+            [&](double p, auto m) { progress(0.5+p*0.5,m); }, precision);
         std::lock_guard lock(impl_->stateMutex);
         impl_->project.lastCloudExport = result;
         impl_->project.exportedCloudPathUtf8 = utf8Path(target);
     });
 }
-void ProjectOperations::convertFile(const std::filesystem::path &input, const std::filesystem::path &output, double spacing)
+void ProjectOperations::convertFile(const std::filesystem::path &input, const std::filesystem::path &output, double spacing,
+                                    CloudPrecision precision)
 {
-    const auto result = convertModelFile(input, output, spacing, impl_->context.stop, impl_->context.progress);
+    const auto result = convertModelFile(input, output, spacing, impl_->context.stop, impl_->context.progress, precision);
     if (impl_->context.output)
     {
         std::string message = result.inputFormat + " -> " + result.outputFormat + "；" +
             std::to_string(result.fileBytes) + " 字节；文件：" + utf8Path(std::filesystem::absolute(output));
-        if (result.outputFormat == "pcd") message += "；模型表面采样 " + std::to_string(result.pointCount) + " 点，非原始扫描点云";
+        if (result.outputFormat == "pcd")
+            message += "，模型表面采样 " + std::to_string(result.pointCount) + " 点，" +
+                       (precision == CloudPrecision::Single ? "单精度" : "双精度") + "，非原始扫描点云";
         impl_->context.output(message);
+    }
+}
+
+void ProjectOperations::convertCloudPrecision(const std::filesystem::path &input, const std::filesystem::path &output,
+                                              std::optional<CloudPrecision> precision)
+{
+    const auto result = convertPointCloudPrecision(input, output, precision, impl_->context.stop, impl_->context.progress);
+    if (impl_->context.output)
+    {
+        const std::string label = result.precision == CloudPrecision::Single ? "单精度" : "双精度";
+        impl_->context.output("已另存为" + label + " PCD，" + std::to_string(result.pointCount) + " 点，" +
+                              std::to_string(result.fileBytes) + " 字节，文件 " + utf8Path(std::filesystem::absolute(output)));
     }
 }
 
@@ -931,7 +940,8 @@ void ProjectOperations::exportTaskOutput(TaskOutput &output, std::uint64_t expec
     });
 }
 
-std::string ProjectOperations::submitExportCloud(const std::filesystem::path &path, std::uint64_t expectedRevision)
+std::string ProjectOperations::submitExportCloud(const std::filesystem::path &path, std::uint64_t expectedRevision,
+                                                 CloudPrecision precision)
 {
     const auto snapshot = project();
     if (snapshot.revision != expectedRevision)
@@ -941,8 +951,8 @@ std::string ProjectOperations::submitExportCloud(const std::filesystem::path &pa
     const auto absolutePath = std::filesystem::absolute(path);
     auto *state = impl_.get();
     return state->runOperation(expectedRevision,
-                         [state, snapshot, absolutePath](auto stop, const auto &progress) {
-                             const auto result = exportPointCloud(*snapshot.cloud, absolutePath, stop, progress);
+                         [state, snapshot, absolutePath, precision](auto stop, const auto &progress) {
+                             const auto result = exportPointCloud(*snapshot.cloud, absolutePath, stop, progress, precision);
                              std::lock_guard lock(state->stateMutex);
                              state->project.lastCloudExport = result;
                              state->project.exportedCloudPathUtf8 = utf8Path(absolutePath);

@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <map>
 #include <random>
 #include <thread>
 
@@ -312,6 +313,114 @@ TEST(OtherModelRecognition, ObstacleGenerationCanBeDisabledAndDefaultsOn)
     EXPECT_TRUE(withObstacles.model->recognitionOptions.generateObstacles);
     EXPECT_GE(withObstacles.model->obstacleParts.size(), 2);
     EXPECT_EQ(withObstacles.model->plates.size(), workpiece.model->plates.size());
+}
+
+TEST(OtherModelRecognition, AutoKeepsTheFullBaseOutsideInteriorWallsAndEnclosures)
+{
+    for (bool ring : {false, true})
+    {
+        SCOPED_TRACE(ring);
+        const auto cloud = weldment(ring, ring);
+        PlateBuildOptions options;
+        options.type = "auto";
+        const auto recognition = recognizeWorkpiece(cloud, estimateBeam(cloud), options);
+        ASSERT_EQ(recognition.type, "other");
+        ASSERT_FALSE(recognition.plates.empty());
+        EXPECT_EQ(recognition.plates.front().id, "other-base");
+        EXPECT_EQ(recognition.plates.size(), ring ? 4u : 5u);
+        const auto model = buildRecognizedPlates(recognition, options);
+        EXPECT_EQ(model->summary().recognitionOptions.type, "other");
+        if (ring)
+        {
+            EXPECT_TRUE(std::ranges::any_of(recognition.warnings, [](const auto &message)
+                                           { return message.find("独立点群") != std::string::npos; }));
+            EXPECT_GE(reconstructModelObstacles(*model, cloud, recognition)->summary().obstacleParts.size(), 2u);
+        }
+    }
+}
+
+TEST(OtherModelRecognition, AutoReconstructsDifferentWorkpiecesTogetherAndManualBeamStaysForced)
+{
+    auto cloud = weldment(false);
+    // 两件 H 型钢、一个只看得到窄顶边的 T 排和一个带长圆孔的底板焊件。
+    // 导入时 H 型钢缓存已能分件，自判断仍须找齐其他类型。
+    for (int offset : {1400, -2800, -1400})
+    {
+        const bool tbar = offset > 0;
+        const int halfWidth = tbar ? 90 : 130;
+        const auto add = [&](int x, int y, double z)
+        {
+            cloud.points.push_back({{double(offset + x), double(y), z + offset / 20.0}, 0, cloud.points.size()});
+        };
+        for (int x = -400; x <= 400; x += 2)
+        {
+            for (int y = -halfWidth; y <= halfWidth; y += 2)
+                add(x, y, (tbar ? std::abs(y) <= 6 : std::abs(y) >= 120) ? 100 : 0);
+            if (tbar)
+                for (int z = -20; z < 0; z += 2)
+                {
+                    add(x, -halfWidth, z);
+                    add(x, halfWidth, z);
+                }
+        }
+    }
+    cloud.sourcePointCount = cloud.points.size();
+    Scratch directory;
+    const auto path = directory.path / "mixed.pcd";
+    (void)exportPointCloud(cloud, path);
+    CommandService service;
+    done(service, service.submitImport(path));
+    ASSERT_TRUE(service.project().recognition);
+    ASSERT_EQ(service.project().recognition->type, "hbeam");
+    const auto task = service.submitLine("model.reconstruct --type auto --obstacles false");
+    done(service, task);
+    const auto built = service.project();
+    ASSERT_TRUE(built.recognition && built.committedRecognitionOptions && built.model);
+    EXPECT_EQ(built.committedRecognitionOptions->type, "auto");
+    EXPECT_EQ(built.recognition->type, "mixed");
+    EXPECT_EQ(built.model->recognitionOptions.type, "mixed");
+    EXPECT_NE(service.task(task).message.find("H 型钢 2 件、T 排 1 件、其他焊件 1 件"), std::string::npos);
+    const auto json = toJson(built);
+    EXPECT_EQ(json["model"]["recognitionOptions"]["requestedType"], "auto");
+    for (const auto &plate : json["model"]["plates"])
+    {
+        ASSERT_TRUE(plate.contains("workpieceId") && plate.contains("workpieceType"));
+        EXPECT_TRUE(plate.at("id").get<std::string>().starts_with(plate.at("workpieceId").get<std::string>() + "-"));
+    }
+    EXPECT_TRUE(built.model->obstacleParts.empty());
+    const auto &frames = built.model->recognizedPartFrames;
+    ASSERT_EQ(frames.size(), 13u) << toJson(built)["model"]["partIds"];
+    EXPECT_EQ(built.model->solidCount, 13u);
+    for (const auto &[id, offset] : std::map<std::string, double>{
+             {"hbeam-1-web", -2800}, {"hbeam-2-web", -1400}, {"other-1-base", 0}, {"tbar-1-base", 1400}})
+    {
+        SCOPED_TRACE(id);
+        ASSERT_TRUE(frames.contains(id));
+        EXPECT_NEAR(frames.at(id).originMm.x, cloud.originMm.x + offset, 10);
+    }
+    ASSERT_TRUE(frames.contains("tbar-1-web"));
+    const auto &base = frames.at("tbar-1-base");
+    for (const auto &key : built.mesh->keyPoints)
+        if (built.mesh->partIds.at(key.partIndex) == "tbar-1-web")
+            EXPECT_GE(inverseTransformPoint(base, key.positionMm).y, -1e-5);
+    done(service, service.submitExport(directory.path / "mixed.step", built.revision));
+    ASSERT_TRUE(service.project().lastExport);
+    EXPECT_EQ(service.project().lastExport->solidCount, 13u);
+    done(service, service.submitLine("model.reconstruct --type auto --obstacles true"));
+    const auto withObstacles = service.project();
+    ASSERT_TRUE(withObstacles.model);
+    EXPECT_EQ(withObstacles.model->recognitionOptions.type, "mixed");
+    EXPECT_EQ(withObstacles.model->plates.size(), 13u);
+    EXPECT_TRUE(withObstacles.model->obstacleParts.empty());
+    done(service, service.submitLine("model.reconstruct --type hbeam --obstacles false"));
+    const auto forced = service.project();
+    ASSERT_TRUE(forced.model && forced.recognition);
+    EXPECT_EQ(forced.recognition->type, "hbeam");
+    EXPECT_EQ(forced.model->recognitionOptions.type, "hbeam");
+    for (const auto &id : forced.model->partIds) EXPECT_TRUE(id.starts_with("hbeam-"));
+    done(service, service.submitLine("project.undo"));
+    EXPECT_EQ(service.project().model, withObstacles.model);
+    EXPECT_EQ(service.project().committedRecognitionOptions->type, "auto");
 }
 
 TEST(OtherModelRecognition, CommandsHistoryOptionsAndBottomPlane)

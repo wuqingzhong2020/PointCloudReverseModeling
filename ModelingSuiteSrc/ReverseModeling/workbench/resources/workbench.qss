@@ -49,6 +49,7 @@ QScrollBar::handle:horizontal { background: #275a71; min-width: 25px; border-rad
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
 QStatusBar { background: #0b202a; border-top: 1px solid #16465b; color: #9db5c3; }
 QStatusBar::item { border: none; }
+QLabel[objectName="status.sourcePath"] { border-left: 1px solid #23566c; padding-left: 10px; color: #b9d7e4; }
 QProgressBar { background: #06121b; border: 1px solid #234d60; border-radius: 3px; text-align: center; min-height: 17px; }
 QProgressBar::chunk { background: #139dce; border-radius: 2px; }
 QLabel[muted="true"] { color: #91a8b7; }

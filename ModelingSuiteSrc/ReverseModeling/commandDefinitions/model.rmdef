@@ -37,8 +37,8 @@ rm_define(
 rm_define(
     name='reconstruct',
     summary='按点云识别板厚重建',
-    usage='model.reconstruct [--type hbeam|tbar|other] [--mirror false] [--end-tolerance 30] [--web-holes true] [--min-hole-radius 5] [--obstacles true] [--obstacle-exclusion 1]',
-    params=[{'name':'type','binding':'option','option':'--type','type':'enum','values':['hbeam','tbar','other'],'default':'hbeam','description':'重建工件类型。hbeam 和 other 均可分件重建有腹板和两侧翼板的焊件。other 也支持单底板上的立板和围板。'},
+    usage='model.reconstruct [--type hbeam|tbar|other|auto] [--mirror false] [--end-tolerance 30] [--web-holes true] [--min-hole-radius 5] [--obstacles true] [--obstacle-exclusion 1]',
+    params=[{'name':'type','binding':'option','option':'--type','type':'enum','values':['hbeam','tbar','other','auto'],'default':'hbeam','description':'auto 逐件自判断，支持俯视投影有间隙的不同类型焊件混放。指定 hbeam（H 型钢）、tbar（T 排）或 other（其他俯视焊件）时整份点云只使用该模板。'},
      {'name':'obstacles','binding':'option','option':'--obstacles','type':'bool','default':True,
       'description':'是否从剩余点云自动生成障碍物。默认开启。出现误识别时可设为 false，只重建工件。'},
      {'name':'obstacle_exclusion','binding':'option','option':'--obstacle-exclusion','type':'float','default':1.0,'ranges':[[0.0,1000.0]],'unit':'mm',
@@ -54,7 +54,7 @@ rm_define(
       'option': '--mirror',
       'type': 'bool',
       'default': False,
-      'description': '是否补建镜像侧'},
+      'description': '是否补建镜像侧，仅可在明确选择 hbeam 时开启。'},
      {'name': 'end_tolerance',
       'binding': 'option',
       'option': '--end-tolerance',
@@ -69,7 +69,7 @@ rm_define(
       'ranges': [[0, 1000]], 'default': 5.0, 'unit': 'mm',
       'description': '忽略小于此半径的腹板孔。长圆孔按端圆半径（孔宽一半）过滤；0 仍受点云分辨率限制。'}],
     returns={'type': 'object', 'description': '结果摘要；执行失败返回错误码'},
-    examples=['model.reconstruct --mirror false --end-tolerance 30', 'model.reconstruct --obstacles false', 'rm.execute("model.reconstruct", mirror=False, obstacles=False)'],
+    examples=['model.reconstruct --type auto', 'model.reconstruct --mirror false --end-tolerance 30', 'model.reconstruct --obstacles false', 'rm.execute("model.reconstruct", mirror=False, obstacles=False)'],
 )
 
 rm_define(
@@ -630,9 +630,11 @@ rm_define(
 rm_define(
     name='export_pcd',
     summary='将当前模型表面采样导出为 PCD',
-    usage='model.export_pcd <path> [--spacing 2]',
+    usage='model.export_pcd <path> [--spacing 2] [--precision single|double]',
     description='采样模型三角网格表面，曲面受网格离散精度限制；并非原始扫描点。已有点云请用 cloud.export，不覆盖已有文件。',
-    params=[{'name': 'path', 'binding': 'positional', 'position': 1, 'type': 'path', 'required': True, 'min_size': 1}, {'name': 'spacing', 'binding': 'option', 'option': '--spacing', 'type': 'float', 'ranges': [[0.01, 100000.0]], 'default': 2.0, 'unit': 'mm', 'description': '模型表面面积采样间距，越小点越密；最多五百万点。'}],
+    params=[{'name': 'path', 'binding': 'positional', 'position': 1, 'type': 'path', 'required': True, 'min_size': 1},
+            {'name': 'spacing', 'binding': 'option', 'option': '--spacing', 'type': 'float', 'ranges': [[0.01, 100000.0]], 'default': 2.0, 'unit': 'mm', 'description': '模型表面面积采样间距，越小点越密；最多五百万点。'},
+            {'name': 'precision', 'binding': 'option', 'option': '--precision', 'type': 'enum', 'values': ['single', 'double'], 'description': '省略时使用点云导出精度设置，初始为单精度。'}],
     returns={'type': 'object', 'description': '导出结果摘要'},
     examples=[],
 )

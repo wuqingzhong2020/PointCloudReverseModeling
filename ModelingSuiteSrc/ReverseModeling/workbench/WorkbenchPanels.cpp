@@ -1,12 +1,15 @@
 ﻿/*
  * 文件描述：
- * 管理 H 型钢模板入口及点云板件识别重建选项。
+ * 管理自判断、手动指定工件模板及点云板件识别重建选项。
  * 承载各操作工具及待接入表单，模型调整下拉框触发与 Ribbon 相同的动作，切换本身不提交命令。
  */
 
 #include <QAction>
+#include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QComboBox>
+#include <QDir>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QGroupBox>
@@ -57,6 +60,41 @@ void addChoice(QFormLayout *form, const QString &label, const QStringList &items
 }
 } // namespace
 
+SourcePathLabel::SourcePathLabel(QWidget *parent) : QLabel(parent)
+{
+    setObjectName(QStringLiteral("status.sourcePath"));
+    setAccessibleName(QStringLiteral("当前导入文件"));
+    setTextFormat(Qt::PlainText);
+    setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    setMinimumWidth(100);
+    setContextMenuPolicy(Qt::ActionsContextMenu);
+    auto *copy = addAction(QStringLiteral("复制完整路径"));
+    connect(copy, &QAction::triggered, this, [this] { QApplication::clipboard()->setText(m_path); });
+    hide();
+}
+
+void SourcePathLabel::setSourcePath(const QString &path)
+{
+    const auto nativePath = QDir::toNativeSeparators(path);
+    if (m_path == nativePath) return;
+    m_path = nativePath;
+    setToolTip(m_path);
+    setAccessibleDescription(m_path);
+    updateText();
+    setVisible(!m_path.isEmpty());
+}
+
+void SourcePathLabel::resizeEvent(QResizeEvent *event)
+{
+    QLabel::resizeEvent(event);
+    updateText();
+}
+
+void SourcePathLabel::updateText()
+{
+    setText(fontMetrics().elidedText(m_path, Qt::ElideMiddle, contentsRect().width()));
+}
+
 ReconstructionPanel::ReconstructionPanel(QWidget *parent)
     : QWidget(parent)
 {
@@ -66,16 +104,22 @@ ReconstructionPanel::ReconstructionPanel(QWidget *parent)
     layout->setContentsMargins(0, 0, 0, 0);
     auto *templateChoice = m_template = new QComboBox(this);
     templateChoice->setObjectName(QStringLiteral("parameters.template"));
-    templateChoice->addItem(QStringLiteral("H型钢 / H型钢（默认）"), QStringLiteral("hbeam"));
-    templateChoice->addItem(QStringLiteral("T排 / T排（默认）"), QStringLiteral("tbar"));
+    templateChoice->addItem(QStringLiteral("自判断"), QStringLiteral("auto"));
+    templateChoice->addItem(QStringLiteral("H型钢"), QStringLiteral("hbeam"));
+    templateChoice->addItem(QStringLiteral("T排"), QStringLiteral("tbar"));
     templateChoice->addItem(QStringLiteral("其他模型 / 俯视焊件"), QStringLiteral("other"));
-    templateChoice->setToolTip(QStringLiteral("按工件类型选择对应的点云识别与板件连接规则。"));
+    templateChoice->setToolTip(QStringLiteral(
+        "选择“自判断”时逐件识别，可混放不同类型的焊件。指定类型时整份点云只使用所选模板。"));
     layout->addWidget(templateChoice);
     auto *scroll = new QScrollArea(this);
     scroll->setWidgetResizable(true);
     auto *content = new QWidget(scroll);
     auto *groups = new QVBoxLayout(content);
     groups->setContentsMargins(0, 0, 0, 0);
+    m_autoInfo = paragraph({}, content);
+    m_autoInfo->setObjectName(QStringLiteral("parameters.autoInfo"));
+    setDetectionSummary({});
+    groups->addWidget(m_autoInfo);
     m_hOptions = new QWidget(content);
     groups->addWidget(m_hOptions);
     auto *body = new QVBoxLayout(m_hOptions);
@@ -174,17 +218,17 @@ ReconstructionPanel::ReconstructionPanel(QWidget *parent)
         "两侧翼板明确时按较厚翼板估算腹板厚度。普通底板厚度默认 1 mm，可修改；规则圆角围板按顶边宽度测厚。"
         "遮挡根部缺口不自动补造。勾选“生成障碍物”后，剩余点云可用于生成独立的障碍物实体。"), content);
     groups->addWidget(m_otherOptions);
-    m_otherOptions->hide();
-    connect(m_template, &QComboBox::currentIndexChanged, this, [this] {
-        const bool tbar = m_template->currentData().toString() == QStringLiteral("tbar");
-        const bool other = m_template->currentData().toString() == QStringLiteral("other");
-        m_hOptions->setVisible(!tbar);
-        m_tbarOptions->setVisible(tbar);
-        m_otherOptions->setVisible(other);
-        markEdited();
-    });
     groups->addWidget(m_tbarOptions);
-    m_tbarOptions->hide();
+    const auto updateTemplateVisibility = [this] {
+        const auto type = m_template->currentData().toString();
+        m_autoInfo->setVisible(type == QStringLiteral("auto"));
+        m_hOptions->setVisible(type == QStringLiteral("hbeam") || type == QStringLiteral("other"));
+        m_tbarOptions->setVisible(type == QStringLiteral("tbar"));
+        m_otherOptions->setVisible(type == QStringLiteral("other"));
+    };
+    updateTemplateVisibility();
+    connect(m_template, &QComboBox::currentIndexChanged, this, updateTemplateVisibility);
+    connect(m_template, &QComboBox::currentIndexChanged, this, &ReconstructionPanel::markEdited);
     m_obstacleOptions = new QWidget(content);
     auto *obstacleLayout = new QVBoxLayout(m_obstacleOptions);
     m_generateObstacles = new QCheckBox(QStringLiteral("生成障碍物"), m_obstacleOptions);
@@ -239,24 +283,37 @@ void ReconstructionPanel::markEdited()
 
 PlateBuildOptions ReconstructionPanel::options() const
 {
-    PlateBuildOptions o{false, m_endOverhangTolerance->value(), m_webHoles->isChecked(),
-                        m_minimumHoleRadius->value()};
+    PlateBuildOptions o;
     o.type = m_template->currentData().toString().toStdString();
+    o.generateObstacles = m_generateObstacles->isChecked();
+    o.obstacleExclusionDistanceMm = m_obstacleExclusionDistance->value();
+    // 自判断不继承上次手动选择中已隐藏的模板约束。
+    if (o.type == "auto") return o;
+    o.endOverhangToleranceMm = m_endOverhangTolerance->value();
+    o.recognizeWebHoles = m_webHoles->isChecked();
+    o.minimumHoleRadiusMm = m_minimumHoleRadius->value();
     o.onGround = m_support->currentIndex() == 0;
     o.regularUpperSurface = m_regular->isChecked();
     o.projectionOntoBorder = m_projection->isChecked();
     o.perpendicularHypothesis = m_perpendicular->isChecked();
     o.maximumSlotWidthMm = m_slotWidth->value();
     o.maximumBaseWidthMm = m_baseWidth->value();
-    o.generateObstacles = m_generateObstacles->isChecked();
-    o.obstacleExclusionDistanceMm = m_obstacleExclusionDistance->value();
     return o;
+}
+
+void ReconstructionPanel::setDetectionSummary(const QString &summary)
+{
+    m_autoInfo->setText(summary.isEmpty()
+        ? QStringLiteral("开始重建时，逐件识别 H 型钢、T 排和其他焊件。俯视时各件之间需留有间隙。")
+        : QStringLiteral("当前模型包含 %1。再次重建时将逐件判断。").arg(summary));
 }
 
 void ReconstructionPanel::setOptions(const PlateBuildOptions &options)
 {
     m_settingValues = true;
-    m_template->setCurrentIndex(m_template->findData(QString::fromStdString(options.type)));
+    // mixed 只描述重建结果，恢复模型摘要时仍应显示可再次执行的自判断选项。
+    const auto type = options.type == "mixed" ? QStringLiteral("auto") : QString::fromStdString(options.type);
+    m_template->setCurrentIndex(m_template->findData(type));
     m_support->setCurrentIndex(options.onGround ? 0 : 1);
     m_regular->setChecked(options.regularUpperSurface);
     m_projection->setChecked(options.projectionOntoBorder);

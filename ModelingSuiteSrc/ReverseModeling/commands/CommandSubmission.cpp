@@ -162,11 +162,18 @@ std::string CommandService::submitExportCwrm(const std::filesystem::path &path, 
 }
 std::string CommandService::submitExportModelCloud(const std::filesystem::path &path, double spacing, std::uint64_t revision)
 {
-    return submitUiCommand("model.export_pcd", {pathText(path)}, {{"spacing",spacing}}, revision);
+    return submitUiCommand("model.export_pcd", {pathText(path)},
+                           {{"spacing", spacing}, {"precision", cloudPrecisionName(cloudExportPrecision())}}, revision);
 }
 std::string CommandService::submitExportCloud(const std::filesystem::path &path, std::uint64_t revision)
 {
-    return submitUiCommand("cloud.export", {pathText(path)}, {}, revision);
+    return submitUiCommand("cloud.export", {pathText(path)}, {{"precision", cloudPrecisionName(cloudExportPrecision())}}, revision);
+}
+std::string CommandService::submitConvertCloudPrecision(const std::filesystem::path &input,
+                                                        const std::filesystem::path &output, CloudPrecision precision)
+{
+    return submitUiCommand("cloud.convert_precision", {pathText(input), pathText(output)},
+                           {{"precision", cloudPrecisionName(precision)}}, {});
 }
 std::string CommandService::submitDeviation(std::uint64_t revision)
 {

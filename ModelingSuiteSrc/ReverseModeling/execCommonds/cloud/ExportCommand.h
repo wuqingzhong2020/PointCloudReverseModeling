@@ -6,9 +6,11 @@ namespace rmcmd::cloud
 class ExportCommand
 {
 public:
+    enum class PrecisionValue { Value0, Value1 };
     struct Args
     {
         std::string path{};
+        std::optional<PrecisionValue> precision{};
     };
     static constexpr const char *name() { return "cloud.export"; }
     static rm::CommandDefinition definition();

@@ -1,5 +1,6 @@
 ﻿/* 文件描述：同步产品业务，与命令描述和参数生成解耦。 */
 #pragma once
+#include <atomic>
 #include "geometry/PointModeling.h"
 #include "geometry/PlateEditing.h"
 #include "commandManager/CommandManager.h"
@@ -37,9 +38,16 @@ class ProjectOperations
     void applyLocalReconstruction(const LocalReconstruction &request, std::uint64_t revision);
     [[nodiscard]] std::string submitExport(const std::filesystem::path &path, std::uint64_t expectedRevision);
     void exportCwrmModel(const std::filesystem::path &path, std::uint64_t revision);
-    void exportSampledModel(const std::filesystem::path &path, double spacing, std::uint64_t revision);
-    void convertFile(const std::filesystem::path &input, const std::filesystem::path &output, double spacing);
-    [[nodiscard]] std::string submitExportCloud(const std::filesystem::path &path, std::uint64_t expectedRevision);
+    void setCloudExportPrecision(CloudPrecision value) { exportPrecision_.store(value); }
+    [[nodiscard]] CloudPrecision cloudExportPrecision() const { return exportPrecision_.load(); }
+    void exportSampledModel(const std::filesystem::path &path, double spacing, std::uint64_t revision,
+                            CloudPrecision precision);
+    void convertFile(const std::filesystem::path &input, const std::filesystem::path &output, double spacing,
+                     CloudPrecision precision);
+    void convertCloudPrecision(const std::filesystem::path &input, const std::filesystem::path &output,
+                               std::optional<CloudPrecision> precision);
+    [[nodiscard]] std::string submitExportCloud(const std::filesystem::path &path, std::uint64_t expectedRevision,
+                                               CloudPrecision precision);
     [[nodiscard]] std::string submitDeviation(std::uint64_t expectedRevision);
     [[nodiscard]] std::shared_ptr<const Model> previewEdgeTreatment(const EdgeTreatment &request, std::uint64_t revision);
     [[nodiscard]] std::map<std::string, PlateThicknessInfo> inspectThickness(
@@ -70,6 +78,7 @@ class ProjectOperations
     [[nodiscard]] ProjectSnapshot project() const;
 
   private:
+    std::atomic<CloudPrecision> exportPrecision_{CloudPrecision::Single};
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

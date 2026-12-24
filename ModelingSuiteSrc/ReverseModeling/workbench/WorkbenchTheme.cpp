@@ -130,6 +130,21 @@ QIcon WorkbenchTheme::icon(const QString &name)
                     painter.drawRoundedRect(QRectF(6, 6, 20, 20), 2, 2);
                 }
             }
+            else if (name == "settings")
+            {
+                painter.drawPolygon(QPolygon{{13, 3}, {19, 3}, {20, 7}, {22, 8}, {26, 6}, {29, 11},
+                                             {26, 14}, {26, 18}, {29, 21}, {26, 26}, {22, 24}, {20, 25},
+                                             {19, 29}, {13, 29}, {12, 25}, {10, 24}, {6, 26}, {3, 21},
+                                             {6, 18}, {6, 14}, {3, 11}, {6, 6}, {10, 8}, {12, 7}});
+                painter.drawEllipse(QPoint(16, 16), 5, 5);
+            }
+            else if (name == "precision")
+            {
+                line(4, 10, 28, 10);
+                painter.drawPolyline(QPolygon{{22, 4}, {28, 10}, {22, 16}});
+                line(28, 22, 4, 22);
+                painter.drawPolyline(QPolygon{{10, 16}, {4, 22}, {10, 28}});
+            }
             else if (name == "parameters")
             {
                 for (int i = 0; i < 3; ++i)

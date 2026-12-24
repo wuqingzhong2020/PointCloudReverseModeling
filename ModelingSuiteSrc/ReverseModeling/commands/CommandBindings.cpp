@@ -17,6 +17,12 @@ std::filesystem::path commandPath(std::string_view utf8)
 }
 namespace
 {
+std::optional<CloudPrecision> requestedPrecision(const rm::Arguments &args)
+{
+    if (!args.contains("precision")) return {};
+    return args.at("precision").as<std::string>() == "double" ? CloudPrecision::Double : CloudPrecision::Single;
+}
+
 EdgeTreatment edgeTreatmentRequest(const rm::Arguments &args, EdgeTreatmentKind kind)
 {
     EdgeTreatment request;
@@ -124,6 +130,7 @@ std::string successMessage(const std::string &name, const ProjectSnapshot &proje
         return "已选择 " + std::to_string(project.selection ? project.selection->size() : 0) + " 个点。";
     }
     if (name == "file.convert") return "文件转换完成；当前工程未改变。";
+    if (name == "cloud.convert_precision") return "点云文件精度切换完成，源文件和当前工程保持不变。";
     if (name == "model.export_pcd") return "模型表面采样已导出，非原始扫描点云。";
     if (name == "cloud.export" || name == "model.export_step" || name == "model.export_cwrm")
     {
@@ -135,7 +142,9 @@ std::string successMessage(const std::string &name, const ProjectSnapshot &proje
     if (name == "model.reconstruct_local") return "已局部重建所选部件；未选部件保持不变，可撤销。";
     if (name == "model.reconstruct" || name == "model.parametric")
     {
-        return "模型已生成，共 " + std::to_string(project.model->solidCount) + " 个实体、" +
+        const auto detected = detectedWorkpieces(project);
+        const auto prefix = detected.empty() ? std::string{} : "自判断识别到 " + detected + "。";
+        return prefix + "模型已生成，共 " + std::to_string(project.model->solidCount) + " 个实体、" +
                std::to_string(project.model->surfaceCount) + " 个曲面。";
     }
     if (name == "model.generate_cover_plate" || name == "model.generate_base_plate")
@@ -175,7 +184,7 @@ void bindBusiness(rm::CommandManager &manager, ProjectOperations &operations, co
                 }
                 const bool committed = after.revision != before.revision || after.deviation != before.deviation ||
                                        name == "cloud.export" || name == "model.export_step" || name == "model.export_cwrm" ||
-                                       name == "model.export_pcd" || name == "file.convert";
+                                       name == "model.export_pcd" || name == "file.convert" || name == "cloud.convert_precision";
                 auto message = successMessage(name, after);
                 if (name == "model.edit_plate")
                     message = plateEditTitle(args.at("operation").template as<std::string>()) +
@@ -370,7 +379,12 @@ void registerApplicationCommandHandlers(rm::CommandManager &manager, ProjectOper
         });
     }
     bindBusiness(manager, operations, "cloud.export", [&operations](const rm::Arguments &args, auto revision) {
-        (void)operations.submitExportCloud(commandPath(args.at("path").as<std::string>()), revision);
+        (void)operations.submitExportCloud(commandPath(args.at("path").as<std::string>()), revision,
+                                           requestedPrecision(args).value_or(operations.cloudExportPrecision()));
+    });
+    bindBusiness(manager, operations, "cloud.convert_precision", [&operations](const rm::Arguments &args, auto) {
+        operations.convertCloudPrecision(commandPath(args.at("input").as<std::string>()),
+                                         commandPath(args.at("output").as<std::string>()), requestedPrecision(args));
     });
     bindBusiness(manager, operations, "model.reconstruct", [&operations](const rm::Arguments &args, auto revision) {
         PlateBuildOptions o{args.at("mirror").as<bool>(), args.at("end_tolerance").as<double>(),
@@ -394,11 +408,13 @@ void registerApplicationCommandHandlers(rm::CommandManager &manager, ProjectOper
         operations.exportCwrmModel(commandPath(args.at("path").template as<std::string>()), revision);
     });
     bindBusiness(manager, operations, "model.export_pcd", [&operations](const auto &args, auto revision) {
-        operations.exportSampledModel(commandPath(args.at("path").template as<std::string>()), args.at("spacing").template as<double>(), revision);
+        operations.exportSampledModel(commandPath(args.at("path").template as<std::string>()),
+            args.at("spacing").template as<double>(), revision, requestedPrecision(args).value_or(operations.cloudExportPrecision()));
     });
     bindBusiness(manager, operations, "file.convert", [&operations](const auto &args, auto) {
         operations.convertFile(commandPath(args.at("input").template as<std::string>()),
-            commandPath(args.at("output").template as<std::string>()), args.at("spacing").template as<double>());
+            commandPath(args.at("output").template as<std::string>()), args.at("spacing").template as<double>(),
+            requestedPrecision(args).value_or(operations.cloudExportPrecision()));
     });
     bindBusiness(manager, operations, "model.export_step", [&operations](const rm::Arguments &args, auto revision) {
         (void)operations.submitExport(commandPath(args.at("path").as<std::string>()), revision);

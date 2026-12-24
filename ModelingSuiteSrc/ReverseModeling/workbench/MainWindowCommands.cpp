@@ -5,7 +5,9 @@
 #include <string_view>
 
 #include <QAction>
+#include <QDir>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QInputDialog>
 #include <QMenu>
 #include <QProgressBar>
@@ -21,6 +23,7 @@
 #include "workbench/MainWindowState.h"
 #include "workbench/ModelTransformTool.h"
 #include "workbench/OccViewport.h"
+#include "workbench/ParameterSettingsDialog.h"
 #include "workbench/PlateAdjustmentTool.h"
 #include "workbench/PlateEditHelp.h"
 #include "workbench/PlateEditTool.h"
@@ -68,9 +71,7 @@ void MainWindow::importCloud(const QString &path)
 
 void MainWindow::restoreRecognition()
 {
-    PlateBuildOptions defaults;
-    defaults.type = state_->parameters->options().type;
-    state_->parameters->setOptions(defaults);
+    state_->parameters->setOptions(ReconstructionPanel::defaultOptions());
     state_->parametersDirty = true;
     appendLog(QStringLiteral("已恢复默认识别参数，请重新生成模型。"));
     updateActions();
@@ -192,6 +193,50 @@ void MainWindow::exportAndExit()
     {
         state_->activeTask = state_->service.submitExportAndExit(state_->service.project().revision);
         state_->pending = State::Operation::ExportAndExit;
+        state_->cancellationRequested = false;
+        state_->progress->setValue(0);
+        updateActions();
+    }
+    catch (const std::exception &error)
+    {
+        reportError(uiText(error.what()));
+    }
+}
+
+void MainWindow::editParameterSettings()
+{
+    ParameterSettingsDialog dialog(this);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    state_->service.setCloudExportPrecision(dialog.precision());
+    appendLog(dialog.precision() == CloudPrecision::Single ? QStringLiteral("点云导出精度已设为单精度。")
+                                                          : QStringLiteral("点云导出精度已设为双精度。"));
+}
+
+void MainWindow::convertCloudPrecision()
+{
+    const auto title = QStringLiteral("点云文件精度切换");
+    const auto filter = QStringLiteral("PCD 点云 (*.pcd)");
+    const auto input = QFileDialog::getOpenFileName(this, title,
+        QSettings().value(QStringLiteral("files/lastImportDirectory")).toString(), filter);
+    if (input.isEmpty())
+        return;
+    const QFileInfo source(input);
+    ParameterSettingsDialog dialog(this, ParameterSettingsDialog::Mode::ConvertFile);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    const auto precision = dialog.precision();
+    const auto suffix = precision == CloudPrecision::Double ? QStringLiteral("_双精度.pcd") : QStringLiteral("_单精度.pcd");
+    const auto suggested = source.dir().filePath(source.completeBaseName() + suffix);
+    auto output = QFileDialog::getSaveFileName(this, QStringLiteral("另存点云（请选择新文件名）"), suggested, filter);
+    if (output.isEmpty())
+        return;
+    if (!output.endsWith(QStringLiteral(".pcd"), Qt::CaseInsensitive))
+        output += QStringLiteral(".pcd");
+    try
+    {
+        state_->activeTask = state_->service.submitConvertCloudPrecision(nativePath(input), nativePath(output), precision);
+        state_->pending = State::Operation::ExportCloud;
         state_->cancellationRequested = false;
         state_->progress->setValue(0);
         updateActions();

@@ -150,6 +150,7 @@ struct PlateRecognition {
     double contourToleranceMm{}; // 由采样间距和噪声自动估计的拟合容差。
     std::string type{"hbeam"};
     std::vector<std::pair<std::string, BeamFrame>> plateFrames; // 存在时为该板件自身的项目坐标系。
+    bool hasHBeamEvidence{}; // 每件均有连续腹板和两侧边缘翼板。仅有观测面的手动 H 型钢结果不满足。
 };
 
 struct PlateBuildOptions {
@@ -157,7 +158,7 @@ struct PlateBuildOptions {
     double endOverhangToleranceMm{30.0}; // 只收齐底板沿梁长方向的小突出；0 表示保留观测端部。
     bool recognizeWebHoles{true};
     double minimumHoleRadiusMm{5.0}; // 小于此半径的腹板孔忽略；0 仍受扫描分辨率限制。
-    std::string type{"hbeam"}; // hbeam / tbar / other；后两者在重建时独立识别。
+    std::string type{"hbeam"}; // 请求可选 auto。模型记录实际使用的 hbeam / tbar / other。
     bool onGround{true};
     bool regularUpperSurface{true};
     bool projectionOntoBorder{};
@@ -336,10 +337,18 @@ struct ModelSummary {
     std::vector<std::string> warnings;
 };
 
+enum class CloudPrecision { Single, Double };
+
+constexpr const char* cloudPrecisionName(CloudPrecision precision) noexcept
+{
+    return precision == CloudPrecision::Double ? "double" : "single";
+}
+
 struct CloudExportResult {
     std::uint64_t pointCount{};
     std::uint64_t fileBytes{};
     bool hasIntensity{};
+    CloudPrecision precision{CloudPrecision::Single};
 };
 
 struct StepExportResult {

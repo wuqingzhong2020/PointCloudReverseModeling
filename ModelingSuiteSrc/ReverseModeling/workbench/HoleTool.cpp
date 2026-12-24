@@ -457,7 +457,7 @@ void HoleTool::sync(const ProjectSnapshot &project, bool idle)
                 if (project.referencePlane)
                     up = project.referencePlane->normal;
                 else if (project.model->importedFormat.empty())
-                    up = hBeamPrefix(m_request.partId).empty() ? project.model->frame.yAxis
+                    up = workpiecePrefix(m_request.partId).empty() ? project.model->frame.yAxis
                         : modelPartFrame(*project.model, m_request.partId).yAxis;
                 int best = 0;
                 double bestScore = -2;

@@ -179,11 +179,11 @@ std::shared_ptr<const CloudData> sampleModelSurface(const Model &model, double s
 }
 
 FileConversionResult convertModelFile(const std::filesystem::path &input, const std::filesystem::path &output,
-    double spacingMm, std::stop_token stop, const ProgressCallback &progress)
+    double spacingMm, std::stop_token stop, const ProgressCallback &progress, CloudPrecision precision)
 {
     const auto from = extension(input), to = extension(output);
     if (from == ".pcd")
-        throw GeometryError("pcd_conversion_disabled", "转换命令禁止以 PCD 为输入，包括 PCD 转 PCD；请使用正常的点云导入、导出功能");
+        throw GeometryError("pcd_conversion_disabled", "file.convert 仅接受模型输入。点云文件精度切换请使用 cloud.convert_precision。");
     if (from != ".step" && from != ".stp" && from != ".cwrm")
         throw GeometryError("unsupported_format", "转换输入仅支持 STEP/STP、CWRM 模型");
     if (to != ".step" && to != ".stp" && to != ".cwrm" && to != ".pcd")
@@ -200,7 +200,7 @@ FileConversionResult convertModelFile(const std::filesystem::path &input, const 
         const auto cloud = sampleModelSurface(*model, spacingMm, stop,
             [&](double p, auto m) { reporting(p*0.5,m); });
         const auto saved = exportPointCloud(*cloud, output, stop,
-            [&](double p, auto m) { reporting(0.5+p*0.5,m); });
+            [&](double p, auto m) { reporting(0.5+p*0.5,m); }, precision);
         result.pointCount=saved.pointCount; result.fileBytes=saved.fileBytes;
     }
     else result.fileBytes = (to == ".cwrm" ? exportCwrm(*model, output, stop, reporting)

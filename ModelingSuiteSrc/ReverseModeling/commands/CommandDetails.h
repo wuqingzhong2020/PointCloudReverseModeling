@@ -6,5 +6,6 @@
 namespace reverse
 {
 struct ProjectSnapshot;
+std::string detectedWorkpieces(const ProjectSnapshot &project);
 std::string commandDetails(const std::string &name, const ProjectSnapshot &project);
 } // namespace reverse

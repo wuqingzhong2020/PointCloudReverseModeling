@@ -555,21 +555,32 @@ PlateRecognition detail::recognizeSingleHBeam(const CloudData &cloud, const Beam
     bottom.maximumMm.z = inside1;
     bottom.method = "inferred_side_plate_max";
     std::vector<Point> webSupport;
+    const double edgeTolerance = std::max(2 * result.scanSpacingMm, result.contourToleranceMm);
+    const double outer0 = inside0 - first->thickness, outer1 = inside1 + second->thickness;
+    std::size_t outside = 0;
     for (const auto &p : points)
-        if (p.z() >= inside0 && p.z() <= inside1 && std::abs(p.y() - base) <= baseBand) webSupport.push_back(p);
+    {
+        if (std::abs(p.y() - base) > baseBand) continue;
+        if (p.z() >= inside0 && p.z() <= inside1) webSupport.push_back(p);
+        if (p.z() < outer0 - edgeTolerance || p.z() > outer1 + edgeTolerance) ++outside;
+    }
     if (webSupport.size() >= minimumWebPoints)
     {
         bottom.minimumMm.x = coordinate(webSupport, 0, 0.001);
         bottom.maximumMm.x = coordinate(webSupport, 0, 0.999);
         bottom.supportPoints = webSupport.size();
     }
-    if (fit != FlangeFit::SingleBeam && !hasWebCoverage(bottom, webSupport))
+    const bool covered = hasWebCoverage(bottom, webSupport);
+    // 两条内筋也能通过测厚。判断翼板是否位于边缘时只统计腹板同层点，
+    // 容许少量离群点，避免把低处台架或高处障碍物计入底板宽度。
+    // 与 T 排和其他焊件使用相同的俯视方向约束，避免把采样密集的斜立板当成水平腹板。
+    result.hasHBeamEvidence = std::abs(result.frame.yAxis.z) >= 0.85 && covered && outside <= 0.02 * baseSupport;
+    if (fit != FlangeFit::SingleBeam && !covered)
         throw GeometryError("insufficient_evidence", "两翼板之间缺少连续腹板支持，无法确认独立焊件。");
     if (fit == FlangeFit::OtherWeldment)
     {
         // 普通底板内部的平行立板不属于翼板，不能丢掉它们以外的真实底板区域。
-        const double margin = std::max(2 * result.scanSpacingMm, result.contourToleranceMm);
-        if (inside0 - first->thickness > z0 + margin || inside1 + second->thickness < z1 - margin)
+        if (outer0 > z0 + edgeTolerance || outer1 < z1 - edgeTolerance)
             throw GeometryError("insufficient_evidence", "两条纵向顶边位于底板内部。");
     }
     const double underside = bottom.minimumMm.y;

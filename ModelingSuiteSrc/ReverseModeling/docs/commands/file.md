@@ -10,17 +10,18 @@
 转换 STEP/CWRM 模型格式或采样为 PCD
 
 ```text
-file.convert <input.step|input.cwrm> <output.step|output.cwrm|output.pcd> [--spacing 2]
+file.convert <input.step|input.cwrm> <output.step|output.cwrm|output.pcd> [--spacing 2] [--precision single|double]
 file.convert --help
 ```
 
-输入仅支持 STEP/STP、CWRM。禁止以 PCD 为输入（包括 PCD 转 PCD），点云正常导入、导出不受影响。输出 PCD 为模型表面采样，并非原始扫描数据；曲面受三角网格离散精度限制。转换不修改当前工程，不覆盖已有文件。
+输入仅支持 STEP/STP、CWRM。点云文件精度切换请使用 cloud.convert_precision。输出 PCD 为模型表面采样，曲面受三角网格离散精度限制。转换不修改当前工程，不覆盖已有文件。
 
 | 参数 | 绑定 | 类型 | 约束 | 必填 / 默认 | 单位 | 说明 |
 | --- | --- | --- | --- | --- | --- | --- |
 | input | 位置 1 | path |  | 必填 |  |  |
 | output | 位置 2 | path |  | 必填 |  |  |
 | spacing | --spacing | float | [[0.01, 100000.0]] | 默认 2.0 | mm | 模型表面面积采样间距，越小点越密；最多五百万点。 |
+| precision | --precision | enum | ['single', 'double'] | 可选 |  | 仅输出 PCD 时使用。省略时使用点云导出精度设置，初始为单精度。 |
 
 返回：object — 当前工程摘要，转换结果写入日志。
 

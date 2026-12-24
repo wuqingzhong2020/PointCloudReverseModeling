@@ -79,6 +79,7 @@ void buildRibbon(SARibbonBar *ribbon, WorkbenchActions &actions, QMenu *windows,
     auto *cloud = category->addPanel(QStringLiteral("点云"));
     cloud->addSmallAction(actions.get(CropCloud));
     cloud->addSmallAction(actions.get(DeleteCloud));
+    cloud->addSmallAction(actions.get(ConvertCloudPrecision));
 
     auto *reconstruct = category->addPanel(QStringLiteral("重建"));
     for (const auto id : {Parameters, Reconstruct, StopReconstruct, LocalReconstruct})
@@ -128,10 +129,12 @@ void buildRibbon(SARibbonBar *ribbon, WorkbenchActions &actions, QMenu *windows,
                   QStringLiteral("点击展开菜单，勾选重建参数、操作面板、模型树、属性或命令窗口。"),
                   QStringLiteral("隐藏窗口或恢复布局不会删除模型及点云。"));
     windowPanel->addLargeMenu(windows);
+    windowPanel->addLargeAction(actions.get(ParameterSettings));
     auto *script = category->addPanel(QStringLiteral("脚本"));
     for (const auto id : {StartRecording, StopRecording, ExecuteScript})
     {
-        script->addLargeAction(actions.get(id));
+        // 三项共用一列，让默认窗口宽度下的“执行脚本”也能直接点击。
+        script->addSmallAction(actions.get(id));
     }
 }
 

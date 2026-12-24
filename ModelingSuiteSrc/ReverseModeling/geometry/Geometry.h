@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <stop_token>
 #include <string_view>
@@ -85,7 +86,13 @@ private:
 
 [[nodiscard]] CloudExportResult exportPointCloud(
     const CloudData& cloud, const std::filesystem::path& path,
-    std::stop_token stop = {}, const ProgressCallback& progress = {});
+    std::stop_token stop = {}, const ProgressCallback& progress = {},
+    CloudPrecision precision = CloudPrecision::Single);
+
+// 未指定目标时切换 XYZ 的浮点精度。独立转换保留有序点阵、无效点和附加字段。
+[[nodiscard]] CloudExportResult convertPointCloudPrecision(
+    const std::filesystem::path& input, const std::filesystem::path& output,
+    std::optional<CloudPrecision> precision = {}, std::stop_token stop = {}, const ProgressCallback& progress = {});
 
 // PCA 只给出框架和包围尺寸初值；不识别板厚、肋板、孔洞或遮挡背面。
 [[nodiscard]] BeamEstimate estimateBeam(
@@ -95,6 +102,11 @@ private:
 [[nodiscard]] PlateRecognition recognizePlates(
     const CloudData &cloud, const BeamEstimate &estimate,
     std::stop_token stop = {}, const ProgressCallback &progress = {});
+
+// 按指定模板或点云特征选择识别器。缓存须来自同一份点云，返回值始终标明实际模板。
+[[nodiscard]] PlateRecognition recognizeWorkpiece(
+    const CloudData &cloud, const BeamEstimate &estimate, const PlateBuildOptions &options,
+    const std::optional<PlateRecognition> &cached = {}, std::stop_token stop = {}, const ProgressCallback &progress = {});
 
 [[nodiscard]] std::shared_ptr<const Model> buildRecognizedPlates(
     const PlateRecognition &recognition, const PlateBuildOptions &options = {},

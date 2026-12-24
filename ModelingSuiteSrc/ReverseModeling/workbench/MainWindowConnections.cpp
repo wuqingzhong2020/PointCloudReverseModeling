@@ -18,6 +18,7 @@
 #include "workbench/ModelInspector.h"
 #include "workbench/ModelTransformTool.h"
 #include "workbench/OccViewport.h"
+#include "workbench/ParameterSettingsDialog.h"
 #include "workbench/PlateAdjustmentTool.h"
 #include "workbench/PlateEditTool.h"
 #include "workbench/PlateGenerationTool.h"
@@ -69,6 +70,9 @@ void MainWindow::connectFileActions()
     connect(actions.get(ExportModelCloud), &QAction::triggered, this, [this] { exportModelCloud(); });
     connect(actions.get(ExportAndExit), &QAction::triggered, this, [this] { exportAndExit(); });
     connect(actions.get(ExportCloud), &QAction::triggered, this, [this] { exportCloud(); });
+    state_->service.setCloudExportPrecision(ParameterSettingsDialog::savedPrecision());
+    connect(actions.get(ParameterSettings), &QAction::triggered, this, &MainWindow::editParameterSettings);
+    connect(actions.get(ConvertCloudPrecision), &QAction::triggered, this, &MainWindow::convertCloudPrecision);
 }
 
 void MainWindow::connectProjectActions()

@@ -1,13 +1,42 @@
 ﻿/* 文件描述：将逆向建模的工程快照格式化为本次命令的业务详情。 */
 #include <iomanip>
 #include <locale>
+#include <set>
 #include <sstream>
 
 #include "commands/CommandDetails.h"
 #include "commands/CommandService.h"
+#include "core/PlateIds.h"
 
 namespace reverse
 {
+std::string detectedWorkpieces(const ProjectSnapshot &project)
+{
+    if (!project.model || !project.committedRecognitionOptions || project.committedRecognitionOptions->type != "auto")
+        return {};
+    // 统计仍在模型中的焊件，删除单块板后同组的其余板件仍归属于原焊件。
+    std::set<std::string_view> beams, bars, others;
+    for (const auto &plate : project.model->plates)
+    {
+        const auto prefix = workpiecePrefix(plate.id);
+        if (prefix.starts_with("hbeam-") || (prefix.empty() && project.model->recognitionOptions.type == "hbeam"))
+            beams.insert(prefix);
+        else if (prefix.starts_with("tbar-")) bars.insert(prefix);
+        else if (plate.id.starts_with("other-")) others.insert(prefix);
+    }
+    std::string text;
+    const auto append = [&](const char *name, std::size_t count)
+    {
+        if (count == 0) return;
+        if (!text.empty()) text += "、";
+        text += name + std::to_string(count) + " 件";
+    };
+    append("H 型钢 ", beams.size());
+    append("T 排 ", bars.size());
+    append("其他焊件 ", others.size());
+    return text;
+}
+
 std::string commandDetails(const std::string &name, const ProjectSnapshot &project)
 {
     std::ostringstream out;
@@ -52,8 +81,9 @@ std::string commandDetails(const std::string &name, const ProjectSnapshot &proje
     if ((name == "cloud.export" || name == "model.export_pcd") && project.lastCloudExport)
     {
         const auto &result = *project.lastCloudExport;
-        out << "PCD 导出：" << result.pointCount << " 点，" << result.fileBytes
-            << " 字节；文件：" << project.exportedCloudPathUtf8 << '\n';
+        out << "PCD 导出：" << result.pointCount << " 点，" << result.fileBytes << " 字节，"
+            << (result.precision == CloudPrecision::Single ? "单精度" : "双精度")
+            << "，文件 " << project.exportedCloudPathUtf8 << '\n';
     }
     if (name == "model.deviation" && project.deviation)
     {

@@ -236,12 +236,12 @@ std::vector<Base> bases(const Layer &layer, const P &forward, double maxWidth, s
     return result;
 }
 std::optional<double> baseThickness(const Base &base, const std::vector<P> &points, const std::vector<Layer> &layers,
-                                    bool ground, double tolerance)
+                                    const PlateBuildOptions &options, double tolerance)
 {
     const P up = e(base.frame.yAxis), origin = e(base.frame.originMm);
-    if (ground)
+    std::optional<double> groundDepth;
+    if (options.onGround)
     {
-        std::optional<double> groundDepth;
         std::size_t groundSupport = 0;
         for (const auto &layer : layers)
         {
@@ -254,7 +254,8 @@ std::optional<double> baseThickness(const Base &base, const std::vector<P> &poin
                 groundSupport = layer.points.size();
             }
         }
-        if (groundDepth)
+        // 混放时各件的支承方式可能不同。自判断优先使用本件的侧面，再考虑地面。
+        if (groundDepth && options.type != "auto")
             return groundDepth;
     }
     std::vector<double> side;
@@ -273,19 +274,20 @@ std::optional<double> baseThickness(const Base &base, const std::vector<P> &poin
         if (depth > 3 * tolerance)
             return depth;
     }
-    return {};
+    return groundDepth;
 }
 std::optional<RecognizedPlate> webPlate(const Base &base, const std::vector<P> &points,
                                         const PlateBuildOptions &options, double tolerance, BeamFrame &frame,
                                         std::stop_token stop)
 {
     std::vector<P> upper;
+    const bool automatic = options.type == "auto";
+    const double reach = automatic || !options.perpendicularHypothesis ? options.maximumBaseWidthMm : 10;
     for (const auto &p : points)
     {
         const P q = local(p, base.frame);
         if (q.x() >= base.x0 - 20 && q.x() <= base.x1 + 20 &&
-            q.z() >= base.z0 - (options.perpendicularHypothesis ? 10 : options.maximumBaseWidthMm) &&
-            q.z() <= base.z1 + (options.perpendicularHypothesis ? 10 : options.maximumBaseWidthMm) &&
+            q.z() >= base.z0 - reach && q.z() <= base.z1 + reach &&
             q.y() > 8 * tolerance)
             upper.push_back(p);
     }
@@ -294,14 +296,16 @@ std::optional<RecognizedPlate> webPlate(const Base &base, const std::vector<P> &
     const P c = center(upper), up = e(base.frame.yAxis);
     Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> fit(covariance(upper, c));
     P normal = fit.eigenvectors().col(0);
-    if (std::abs(normal.dot(up)) > 0.65)
+    const double lean = std::abs(normal.dot(up));
+    const bool perpendicular = automatic ? lean < 0.03 || lean > 0.65 : options.perpendicularHypothesis;
+    if (lean > 0.65)
     {
         // 俯视线扫可能只有窄顶边；直 T 可由条带宽度定厚，斜 T 不能凭顶边猜倾角。
-        if (!options.perpendicularHypothesis)
+        if (!perpendicular)
             return {};
         normal = e(base.frame.zAxis);
     }
-    if (options.perpendicularHypothesis)
+    if (perpendicular)
     {
         normal -= up * normal.dot(up);
         normal.normalize();
@@ -338,6 +342,15 @@ std::optional<RecognizedPlate> webPlate(const Base &base, const std::vector<P> &
     const double thickness = z1 - z0;
     if (x1 - x0 < 40 || thickness <= 3 * tolerance || thickness > std::min(80.0, (base.z1 - base.z0) * .65))
         return {};
+    if (automatic)
+    {
+        // 立板与窄底板同向且沿长度连续。交线两侧都需要有底板，避免把单侧边板当成 T 排。
+        const double alignment = along.dot(e(base.frame.xAxis));
+        const double across = normal.dot(e(base.frame.zAxis));
+        if (alignment < 0.95 || x1 - x0 < 0.6 * (base.x1 - base.x0) || across <= 0 ||
+            z0 / across <= base.z0 + tolerance || z1 / across >= base.z1 - tolerance)
+            return {};
+    }
     const double bin = std::max(2.5, (x1 - x0) / 500.0);
     std::map<int, std::vector<double>> columns;
     for (const auto &p : q)
@@ -375,10 +388,23 @@ std::optional<RecognizedPlate> webPlate(const Base &base, const std::vector<P> &
                 sxy += p.x * p.y;
                 ++n;
             }
-        if (n < 3 || n * sxx - sx * sx < 1e-8)
+        if (n >= 3 && n * sxx - sx * sx >= 1e-8)
+        {
+            const double a = (n * sxy - sx * sy) / (n * sxx - sx * sx), b = (sy - a * sx) / n;
+            // 自判断时保留连续多列偏离拟合直线的槽口，避免单列缺样将直顶边切成大量短边。
+            int run = 0;
+            if (automatic)
+            {
+                for (const auto &p : top)
+                {
+                    run = std::abs(p.y - a * p.x - b) > 5 * tolerance ? run + 1 : 0;
+                    if (run >= 3) break;
+                }
+            }
+            if (run < 3) top = {{x0, a * x0 + b, z0}, {x1, a * x1 + b, z0}};
+        }
+        else if (!automatic)
             return {};
-        const double a = (n * sxy - sx * sy) / (n * sxx - sx * sx), b = (sy - a * sx) / n;
-        top = {{x0, a * x0 + b, z0}, {x1, a * x1 + b, z0}};
     }
     const double pad = std::abs(normal.dot(up)) * std::max(std::abs(z0), std::abs(z1)) / webUp.dot(up) + tolerance;
     double root0 = x0, root1 = x1;
@@ -396,7 +422,7 @@ std::optional<RecognizedPlate> webPlate(const Base &base, const std::vector<P> &
     plate.thicknessMm = thickness;
     plate.supportPoints = upper.size();
     plate.method =
-        options.perpendicularHypothesis ? "tbar_observed_width_perpendicular" : "tbar_observed_width_inclined";
+        perpendicular ? "tbar_observed_width_perpendicular" : "tbar_observed_width_inclined";
     plate.minimumMm = {std::min(root0, x0), -pad, z0};
     double ymax = 0;
     for (auto p : top)
@@ -415,13 +441,13 @@ std::optional<RecognizedPlate> webPlate(const Base &base, const std::vector<P> &
 } // namespace
 void validateTBarOptions(const PlateBuildOptions &o)
 {
-    if (o.type != "hbeam" && o.type != "tbar" && o.type != "other")
-        throw GeometryError("invalid_parameters", "重建类型必须是 hbeam、tbar 或 other。");
+    if (o.type != "hbeam" && o.type != "tbar" && o.type != "other" && o.type != "auto")
+        throw GeometryError("invalid_parameters", "重建类型必须是 hbeam、tbar、other 或 auto。");
     if (!std::isfinite(o.maximumSlotWidthMm) || o.maximumSlotWidthMm < 0 || o.maximumSlotWidthMm > 1000 ||
         !std::isfinite(o.maximumBaseWidthMm) || o.maximumBaseWidthMm < 20 || o.maximumBaseWidthMm > 1000)
         throw GeometryError("invalid_parameters", "插槽宽度须为 0–1000 mm，底板宽度上限须为 20–1000 mm。");
     if (o.type != "hbeam" && o.mirrorSymmetry)
-        throw GeometryError("invalid_parameters", "T 排和其他模型不使用 H 型钢镜像补建选项。");
+        throw GeometryError("invalid_parameters", "镜像补建仅适用于明确选择 H 型钢的重建。");
 }
 PlateRecognition recognizeTBar(const CloudData &cloud, const BeamEstimate &estimate, const PlateBuildOptions &options,
                                std::stop_token stop, const ProgressCallback &progress)
@@ -481,7 +507,7 @@ PlateRecognition recognizeTBar(const CloudData &cloud, const BeamEstimate &estim
         bottom.id = prefix + "-base";
         bottom.normalAxis = 1;
         bottom.supportPoints = base.support;
-        bottom.thicknessMm = baseThickness(base, points, layers, options.onGround, tolerance);
+        bottom.thicknessMm = baseThickness(base, points, layers, options, tolerance);
         bottom.minimumMm = {base.x0, -bottom.thicknessMm.value_or(0), base.z0};
         bottom.maximumMm = {base.x1, 0, base.z1};
         bottom.method = bottom.thicknessMm ? "tbar_observed_base_depth" : "unresolved_tbar_base";

@@ -39,31 +39,33 @@ QString coordinates(const Vec3 &point)
 }
 
 // 组只用于展示和整件选择。实际操作始终传递各板件的完整 ID。
-QString hBeamGroupName(const ModelSummary &model, const std::string &id)
+QString workpieceGroupName(const ModelSummary &model, const std::string &id)
 {
     if (model.obstacleParts.contains(id)) return {};
-    auto prefix = hBeamPrefix(id);
+    auto prefix = workpiecePrefix(id);
     if (const auto mirror = model.mirroredParts.find(id); mirror != model.mirroredParts.end())
-        prefix = hBeamPrefix(mirror->second);
+        prefix = workpiecePrefix(mirror->second);
     if (const auto generated = model.generatedPlates.find(id); generated != model.generatedPlates.end())
     {
-        prefix = hBeamPrefix(generated->second.sourcePartId);
+        prefix = workpiecePrefix(generated->second.sourcePartId);
         const auto &second = generated->second.secondSourcePartId;
-        if (!second.empty() && hBeamPrefix(second) != prefix) return {};
+        if (!second.empty() && workpiecePrefix(second) != prefix) return {};
     }
     if (prefix.empty()) return {};
     const auto number = text(prefix).section(QLatin1Char('-'), 1, 1);
+    if (prefix.starts_with("tbar-")) return QStringLiteral("T 排焊件 %1").arg(number);
+    if (prefix.starts_with("other-")) return QStringLiteral("其他焊件 %1").arg(number);
     return QStringLiteral("H 型钢焊件 %1").arg(number);
 }
 
-bool isBeamGroup(const QTreeWidgetItem *item)
+bool isWorkpieceGroup(const QTreeWidgetItem *item)
 {
-    return item && item->data(0, kindRole).toString() == QStringLiteral("hbeam");
+    return item && item->data(0, kindRole).toString() == QStringLiteral("workpiece");
 }
 
 QString qualifiedPartName(const QTreeWidgetItem *part)
 {
-    return isBeamGroup(part->parent()) ? part->parent()->text(0) + QStringLiteral(" / ") + part->text(0)
+    return isWorkpieceGroup(part->parent()) ? part->parent()->text(0) + QStringLiteral(" / ") + part->text(0)
                                        : part->text(0);
 }
 
@@ -72,13 +74,13 @@ QList<QTreeWidgetItem *> selectedParts(const QTreeWidget *tree)
     QList<QTreeWidgetItem *> parts;
     for (auto *item : tree->selectedItems())
     {
-        if (isBeamGroup(item))
+        if (isWorkpieceGroup(item))
         {
             for (int i = 0; i < item->childCount(); ++i) parts.append(item->child(i));
         }
         // Shift 多选可同时包含父组和子节点，不能重复提交同一块板。
         else if (item->data(0, kindRole).toString() == QStringLiteral("part") &&
-                 !(isBeamGroup(item->parent()) && item->parent()->isSelected()))
+                 !(isWorkpieceGroup(item->parent()) && item->parent()->isSelected()))
             parts.append(item);
     }
     return parts;
@@ -90,15 +92,14 @@ QString partName(QString id)
     if (mirrored) id.chop(7);
     QString name = id;
     if (id == QStringLiteral("web")) name = QStringLiteral("底板 / 腹板");
-    else if (id == QStringLiteral("other-base")) name = QStringLiteral("焊件底板");
-    else if (id.startsWith(QStringLiteral("other-wall-")))
-        name = QStringLiteral("焊件立板 / 连接组 %1").arg(id.mid(11));
+    else if (id.startsWith(QStringLiteral("other-")) && id.endsWith(QStringLiteral("-base")))
+        name = QStringLiteral("焊件底板");
+    else if (id.startsWith(QStringLiteral("other-")) && id.contains(QStringLiteral("-wall-")))
+        name = QStringLiteral("焊件立板 / 连接组 %1").arg(id.section(QLatin1Char('-'), -1));
     else if (id == QStringLiteral("flange-bottom")) name = QStringLiteral("侧板 1 / 翼板");
     else if (id == QStringLiteral("flange-top")) name = QStringLiteral("侧板 2 / 翼板");
     else if (id.startsWith(QStringLiteral("tbar-")))
-        name = QStringLiteral("T排 %1 / %2")
-                   .arg(id.split(QLatin1Char('-')).value(1),
-                        id.endsWith(QStringLiteral("-base")) ? QStringLiteral("底板") : QStringLiteral("立板"));
+        name = id.endsWith(QStringLiteral("-base")) ? QStringLiteral("底板") : QStringLiteral("立板");
     else if (id.startsWith(QStringLiteral("point-obstacle-"))) name = QStringLiteral("选点障碍物 %1").arg(id.mid(15));
     else if (id.startsWith(QStringLiteral("point-model-"))) name = QStringLiteral("选点模型 %1").arg(id.mid(12));
     else if (id.startsWith(QStringLiteral("obstacle-"))) name = QStringLiteral("障碍物 %1").arg(id.mid(9));
@@ -129,7 +130,7 @@ bool ModelInspector::eventFilter(QObject *object,QEvent *event)
             if (selectedParts(m_tree).isEmpty())
             {
                 auto *item = m_tree->itemAt(mouse->position().toPoint());
-                if (item && (isBeamGroup(item) || !item->data(0, idRole).toString().isEmpty()))
+                if (item && (isWorkpieceGroup(item) || !item->data(0, idRole).toString().isEmpty()))
                     m_tree->setCurrentItem(item, 0, QItemSelectionModel::ClearAndSelect);
             }
             return true;
@@ -220,7 +221,7 @@ void ModelInspector::setProject(const ProjectSnapshot &project)
         {
             const auto id = text(part.id);
             const auto name = partName(text(hBeamLocalId(part.id)));
-            const auto groupName = hBeamGroupName(model, part.id);
+            const auto groupName = workpieceGroupName(model, part.id);
             auto *parent = m_modelNode;
             if (!groupName.isEmpty())
             {
@@ -228,7 +229,7 @@ void ModelInspector::setProject(const ProjectSnapshot &project)
                 if (!group)
                 {
                     group = new QTreeWidgetItem(m_modelNode, {groupName, QString(), QString()});
-                    group->setData(0, kindRole, QStringLiteral("hbeam"));
+                    group->setData(0, kindRole, QStringLiteral("workpiece"));
                     group->setToolTip(0, QStringLiteral("选择此焊件的所有部件"));
                 }
                 parent = group;
@@ -264,7 +265,7 @@ void ModelInspector::setProject(const ProjectSnapshot &project)
             if (model.thicknessOverrides.contains(part.id))
             {
                 basis = model.editSources.contains(part.id) ? QStringLiteral("板件编辑后实体板厚")
-                    : part.id == "other-base" ? QStringLiteral("手动修改底板厚度（观测上表面固定）")
+                    : isOtherBaseId(part.id) ? QStringLiteral("手动修改底板厚度（观测上表面固定）")
                     : QStringLiteral("手动修改实体板厚（中面固定）");
             }
             if (const auto mirrored = model.mirroredParts.find(part.id); mirrored != model.mirroredParts.end())
@@ -310,7 +311,7 @@ void ModelInspector::setProject(const ProjectSnapshot &project)
                         : QStringLiteral("点云直线/圆弧拟合")});
                     if (plate->normalAxis == 1 && !upright)
                         rows.append({QStringLiteral("识别腹板孔"), QString::number(plate->holes.size())});
-                    if (plate->method.starts_with("other_") && plate->id != "other-base")
+                    if (plate->method.starts_with("other_") && !isOtherBaseId(plate->id))
                         rows.append({QStringLiteral("根部连接"), QStringLiteral("顶边垂直投影到底板；遮挡根部未实测")});
                     else if (plate->normalAxis == 0)
                         rows.append({QStringLiteral("根部连接"), QStringLiteral("假设落在腹板面；遮挡孔洞/缺口未确认")});
@@ -349,7 +350,7 @@ void ModelInspector::selectParts(const std::vector<std::string> &ids)
     {
         if (auto *part = m_parts.value(text(id), nullptr))
         {
-            if (isBeamGroup(part->parent())) part->parent()->setExpanded(true);
+            if (isWorkpieceGroup(part->parent())) part->parent()->setExpanded(true);
             part->setSelected(true);
             item = part;
         }
@@ -428,7 +429,7 @@ void ModelInspector::showProperties(QTreeWidgetItem *item)
         selectedIds << selected->data(0, idRole).toString();
         selectedNames << qualifiedPartName(selected);
     }
-    if (selectedIds.size() > 1 || isBeamGroup(item))
+    if (selectedIds.size() > 1 || isWorkpieceGroup(item))
     {
         rows = {{QStringLiteral("拾取对象"), QStringLiteral("体（多个部件）")},
                 {QStringLiteral("选中部件数"), QString::number(selectedIds.size())},

@@ -3,9 +3,8 @@
  * 使用 PCL 读取已有 PCD 文件并保留源点索引，在 double 局部坐标中计算 PCA 框架与包围尺寸初值。
  * 文件流使用 filesystem 路径以支持 Windows 中文路径；PCA 初值不表示自动识别板厚或肋板。
  */
-#include "geometry/Geometry.h"
+#include "geometry/PcdIO.h"
 
-#include <pcl/PCLPointCloud2.h>
 #include <pcl/io/pcd_io.h>
 #include <Eigen/Eigenvalues>
 #include <Eigen/Geometry>
@@ -85,7 +84,7 @@ std::uint64_t headerNumber(const std::string& text)
 }
 
 // PCL 会按头部声明分配内存；必须先检查 COUNT/SIZE、乘法溢出及可验证的文件体长度。
-void inspectHeader(std::ifstream& input, std::uint64_t fileBytes)
+void inspectHeader(std::ifstream& input, std::uint64_t fileBytes, std::string& header)
 {
     std::array<char, 65537> line{};
     std::uint64_t points = 0, width = 0, height = 0;
@@ -97,6 +96,7 @@ void inspectHeader(std::ifstream& input, std::uint64_t fileBytes)
     while (input.getline(line.data(), static_cast<std::streamsize>(line.size()))) {
         headerBytes += static_cast<std::size_t>(input.gcount());
         if (headerBytes > 65536) throw GeometryError("invalid_pcd", "PCD 头部过大");
+        header.append(line.data()).push_back('\n');
         std::istringstream values(line.data());
         std::string key;
         values >> key;
@@ -120,7 +120,7 @@ void inspectHeader(std::ifstream& input, std::uint64_t fileBytes)
             if (key == "DATA") { encoding = tokens.front(); hasData = true; break; }
         }
     }
-    constexpr std::uint64_t maximumPoints = 100000000;
+    constexpr auto maximumPoints = detail::maximumPcdPoints;
     if (!hasData || width == 0 || height == 0 || width > maximumPoints ||
         height > maximumPoints || width > maximumPoints / height ||
         points != width * height)
@@ -141,9 +141,9 @@ void inspectHeader(std::ifstream& input, std::uint64_t fileBytes)
             (types[index] == "F" && size != 4 && size != 8))
             throw GeometryError("invalid_pcd", "PCD 属性类型、SIZE 或 COUNT 无效或超出限额");
         stride += size * count;
-        if (stride > 65536) throw GeometryError("resource_limit", "PCD 单点记录超过当前 64 KiB 限额");
+        if (stride > detail::maximumPcdStride) throw GeometryError("resource_limit", "PCD 单点记录超过当前 64 KiB 限额");
     }
-    constexpr std::uint64_t maximumDecodedBytes = 2ULL * 1024 * 1024 * 1024;
+    constexpr auto maximumDecodedBytes = detail::maximumPcdDataBytes;
     if (points > maximumDecodedBytes / stride)
         throw GeometryError("resource_limit", "PCD 解码数据超过当前 2 GiB 限额");
     const std::uint64_t decodedBytes = points * stride;
@@ -179,8 +179,8 @@ const pcl::PCLPointField* findField(const pcl::PCLPointCloud2& data, std::string
 
 } // namespace
 
-std::shared_ptr<const CloudData> loadPointCloud(const std::filesystem::path& path,
-    LengthUnit unit, std::stop_token stop, const ProgressCallback& progress)
+void detail::readPcd(const std::filesystem::path& path, PcdData& result, std::stop_token stop,
+                     const ProgressCallback& progress)
 {
     checkpoint(stop, progress, 0.0, "检查 PCD 文件");
     if constexpr (std::endian::native != std::endian::little)
@@ -192,10 +192,11 @@ std::shared_ptr<const CloudData> loadPointCloud(const std::filesystem::path& pat
     if (ec || fileBytes == 0) throw GeometryError("input_not_readable", "点云为空或无法读取元数据");
     std::ifstream input(path, std::ios::binary);
     if (!input) throw GeometryError("input_not_readable", "无法打开点云文件");
-    inspectHeader(input, fileBytes);
+    result.header.clear();
+    inspectHeader(input, fileBytes, result.header);
 
     pcl::PCDReader reader;
-    pcl::PCLPointCloud2 data;
+    auto& data = result.points;
     Eigen::Vector4f sensorOrigin;
     Eigen::Quaternionf sensorOrientation;
     int version{}, encoding{};
@@ -237,7 +238,7 @@ std::shared_ptr<const CloudData> loadPointCloud(const std::filesystem::path& pat
             if (!input.read(reinterpret_cast<char*>(data.data.data() + offset),
                             static_cast<std::streamsize>(bytes)))
                 throw GeometryError("invalid_pcd", "PCD binary 数据被截断");
-            checkpoint(stop, progress, 0.1 + 0.3 * offset / data.data.size(), "读取 PCD 点数据");
+            checkpoint(stop, progress, 0.1 + 0.89 * offset / data.data.size(), "读取 PCD 点数据");
         }
     } else if (encoding == 2) {
         const auto payloadSize = fileBytes - dataOffset;
@@ -256,6 +257,23 @@ std::shared_ptr<const CloudData> loadPointCloud(const std::filesystem::path& pat
         throw GeometryError("unsupported_pcd", "不支持的 PCD DATA 编码");
     }
 
+    const auto finalBytes = std::filesystem::file_size(path, ec);
+    if (ec || finalBytes != fileBytes || std::filesystem::last_write_time(path, ec) != modified || ec)
+        throw GeometryError("input_changed", "读取期间源文件发生变化，请待文件写入完成后重试");
+    checkpoint(stop, progress, 1.0, "PCD 读取完成");
+}
+
+std::shared_ptr<const CloudData> loadPointCloud(const std::filesystem::path& path,
+    LengthUnit unit, std::stop_token stop, const ProgressCallback& progress)
+{
+    detail::PcdData source;
+    detail::readPcd(path, source, stop, [&](double p, auto m) { checkpoint(stop, progress, 0.4 * p, m); });
+    const auto& data = source.points;
+    const auto count = static_cast<std::uint64_t>(data.width) * data.height;
+    const auto* x = findField(data, "x");
+    const auto* y = findField(data, "y");
+    const auto* z = findField(data, "z");
+    const auto* intensity = findField(data, "intensity");
     auto cloud = std::make_shared<CloudData>();
     switch (unit) {
     case LengthUnit::Millimeter: cloud->sourceScaleToMm = 1.0; break;
@@ -290,9 +308,6 @@ std::shared_ptr<const CloudData> loadPointCloud(const std::filesystem::path& pat
     cloud->originMm = fromEigen(origin);
     cloud->boundsMinMm = fromEigen(minimum);
     cloud->boundsMaxMm = fromEigen(maximum);
-    const auto finalBytes = std::filesystem::file_size(path, ec);
-    if (ec || finalBytes != fileBytes || std::filesystem::last_write_time(path, ec) != modified || ec)
-        throw GeometryError("input_changed", "导入期间源文件发生变化，请待文件写入完成后重试");
     checkpoint(stop, progress, 1.0, "点云导入完成");
     return cloud;
 }

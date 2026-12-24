@@ -8,7 +8,7 @@ rm::CommandDefinition ReconstructCommand::definition()
     d.name = name();
     d.module = "model";
     d.summary = "按点云识别板厚重建";
-    d.usage = "model.reconstruct [--type hbeam|tbar|other] [--mirror false] [--end-tolerance 30] [--web-holes true] [--min-hole-radius 5] [--obstacles true] [--obstacle-exclusion 1]";
+    d.usage = "model.reconstruct [--type hbeam|tbar|other|auto] [--mirror false] [--end-tolerance 30] [--web-holes true] [--min-hole-radius 5] [--obstacles true] [--obstacle-exclusion 1]";
     d.description = "";
     d.returns = "object: 结果摘要；执行失败返回错误码";
     {
@@ -17,10 +17,10 @@ rm::CommandDefinition ReconstructCommand::definition()
         p.binding = rm::Binding::Option;
         p.option = "--type";
         p.position = 0;
-        p.rule = [] { rm::Rule r; r.type = rm::ValueType::Enum; r.choices = {"hbeam", "tbar", "other"}; return r; }();
+        p.rule = [] { rm::Rule r; r.type = rm::ValueType::Enum; r.choices = {"hbeam", "tbar", "other", "auto"}; return r; }();
         p.required = false;
         p.defaultValue = rm::Value{"hbeam"};
-        p.description = "重建工件类型。hbeam 和 other 均可分件重建有腹板和两侧翼板的焊件。other 也支持单底板上的立板和围板。";
+        p.description = "auto 逐件自判断，支持俯视投影有间隙的不同类型焊件混放。指定 hbeam（H 型钢）、tbar（T 排）或 other（其他俯视焊件）时整份点云只使用该模板。";
         p.unit = "";
         d.parameters.push_back(std::move(p));
     }
@@ -137,7 +137,7 @@ rm::CommandDefinition ReconstructCommand::definition()
         p.rule = [] { rm::Rule r; r.type = rm::ValueType::Boolean; return r; }();
         p.required = false;
         p.defaultValue = rm::Value{false};
-        p.description = "是否补建镜像侧";
+        p.description = "是否补建镜像侧，仅可在明确选择 hbeam 时开启。";
         p.unit = "";
         d.parameters.push_back(std::move(p));
     }
@@ -180,7 +180,7 @@ rm::CommandDefinition ReconstructCommand::definition()
         p.unit = "mm";
         d.parameters.push_back(std::move(p));
     }
-    d.examples = { "model.reconstruct --mirror false --end-tolerance 30", "model.reconstruct --obstacles false", "rm.execute(\"model.reconstruct\", mirror=False, obstacles=False)" };
+    d.examples = { "model.reconstruct --type auto", "model.reconstruct --mirror false --end-tolerance 30", "model.reconstruct --obstacles false", "rm.execute(\"model.reconstruct\", mirror=False, obstacles=False)" };
     return d;
 }
 ReconstructCommand::Args ReconstructCommand::arguments(const rm::Arguments &values)
@@ -192,6 +192,7 @@ ReconstructCommand::Args ReconstructCommand::arguments(const rm::Arguments &valu
         if (it->second.as<std::string>() == "hbeam") { args.type = TypeValue::Value0; }
         else if (it->second.as<std::string>() == "tbar") { args.type = TypeValue::Value1; }
         else if (it->second.as<std::string>() == "other") { args.type = TypeValue::Value2; }
+        else if (it->second.as<std::string>() == "auto") { args.type = TypeValue::Value3; }
         else { throw std::invalid_argument("Unvalidated enum value"); }
     }
     else { throw std::invalid_argument("Missing normalized argument: type"); }

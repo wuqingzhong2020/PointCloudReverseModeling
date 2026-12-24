@@ -23,7 +23,8 @@ ReplayPolicy replayPolicy(const std::string &name)
              "project.set_reference_plane", "project.clear_reference_plane", "project.section",
              "project.undo", "project.redo", "project.reset"})
         if (name == candidate) return ReplayPolicy::Include;
-    for (const auto candidate : {"cloud.export", "model.export_step", "model.export_cwrm", "model.export_pcd", "file.convert", "project.export_and_exit", "project.snapshot"})
+    for (const auto candidate : {"cloud.export", "cloud.convert_precision", "model.export_step", "model.export_cwrm",
+                                 "model.export_pcd", "file.convert", "project.export_and_exit", "project.snapshot"})
         if (name == candidate) return ReplayPolicy::Exclude;
     return ReplayPolicy::Unspecified;
 }

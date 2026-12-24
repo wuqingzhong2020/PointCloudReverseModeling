@@ -133,6 +133,38 @@ TEST(TBarRecognition, IrregularNotchSurvivesAndRackIsExcluded)
     auto regular = buildRecognizedPlates(recognize(cloud, o), o);
     EXPECT_GT(regular->summary().volumeMm3 - irregular->summary().volumeMm3, 20000);
 }
+TEST(TBarRecognition, AutoPreservesInclinationNotchesAndIndependentBaseFrames)
+{
+    auto cloud = tbarCloud(20);
+    for (auto point : tbarCloud(0, true, false).points)
+    {
+        point.position.x += 1800;
+        point.position.z += 120;
+        point.sourceIndex = cloud.points.size();
+        cloud.points.push_back(point);
+    }
+    PlateBuildOptions options;
+    options.type = "auto";
+    const auto r = recognizeWorkpiece(cloud, estimateBeam(cloud), options);
+    ASSERT_EQ(r.type, "tbar");
+    ASSERT_EQ(r.plates.size(), 4u);
+    EXPECT_EQ(r.plates[1].id, "tbar-1-web");
+    EXPECT_EQ(r.plates[3].id, "tbar-2-web");
+    EXPECT_EQ(r.plates[1].outline.size(), 4u);
+    EXPECT_GT(r.plates[3].outline.size(), 6u);
+    const auto model = buildRecognizedPlates(r, options);
+    EXPECT_EQ(model->summary().solidCount, 4u);
+    const auto &frames = model->summary().recognizedPartFrames;
+    EXPECT_NEAR(frames.at("tbar-1-web").yAxis.z, std::cos(20 * std::numbers::pi / 180), .002);
+    EXPECT_NEAR(frames.at("tbar-2-web").yAxis.z, 1, .002);
+    EXPECT_NEAR(frames.at("tbar-2-base").originMm.z - frames.at("tbar-1-base").originMm.z, 120, .5);
+    for (const auto index : {0, 2})
+    {
+        ASSERT_TRUE(r.plates[index].thicknessMm);
+        EXPECT_NEAR(*r.plates[index].thicknessMm, 20, 1);
+    }
+}
+
 TEST(TBarRecognition, BaseWidthLimitRejectsWideSupport)
 {
     auto cloud = tbarCloud();

@@ -20,7 +20,8 @@ struct FileConversionResult
 // 输入仅限 STEP/STP、CWRM；明确禁止以 PCD 为输入（包括 PCD -> PCD）。
 [[nodiscard]] FileConversionResult convertModelFile(const std::filesystem::path &input,
     const std::filesystem::path &output, double spacingMm = 2.0,
-    std::stop_token stop = {}, const ProgressCallback &progress = {});
+    std::stop_token stop = {}, const ProgressCallback &progress = {},
+    CloudPrecision precision = CloudPrecision::Single);
 namespace detail
 {
 StepExportResult writeCwrmShape(const TopoDS_Shape &shape, const ModelSummary &summary,

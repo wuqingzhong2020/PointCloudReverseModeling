@@ -1,5 +1,5 @@
 ﻿/*
- * 文件描述：俯视投影分离有间隙的焊件。用各自的腹板和两条纵向翼板验证候选，
+ * 文件描述：俯视投影分离有间隙的焊件，供 H 型钢和逐件自判断复用。
  * 仅多件成立时分配工件编号。原点云不裁剪，未解释的点仍交给全局障碍物识别。
  */
 #include <algorithm>
@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/PlateIds.h"
 #include "geometry/PlateRecognition.h"
 
 namespace reverse
@@ -21,7 +22,7 @@ namespace
 {
 void check(std::stop_token stop)
 {
-    if (stop.stop_requested()) throw GeometryError("cancelled", "H 型钢分件已取消。");
+    if (stop.stop_requested()) throw GeometryError("cancelled", "焊件分件已取消。");
 }
 
 struct Cell
@@ -52,7 +53,7 @@ struct KeyHash
 constexpr std::size_t minimumSupport =
     2 * detail::minimumStripSections(detail::flangeSections) * detail::minimumSectionPoints + detail::minimumWebPoints;
 
-std::vector<Group> connectedGroups(const CloudData &cloud, double step, std::stop_token stop,
+std::vector<Group> connectedGroups(const CloudData &cloud, double step, std::size_t minimumPoints, std::stop_token stop,
                                    std::span<const std::size_t> selection = {})
 {
     const auto size = selection.empty() ? cloud.points.size() : selection.size();
@@ -95,7 +96,7 @@ std::vector<Group> connectedGroups(const CloudData &cloud, double step, std::sto
                 }
         }
     }
-    const auto enough = [](const Group &group) { return group.support >= minimumSupport; };
+    const auto enough = [minimumPoints](const Group &group) { return group.support >= minimumPoints; };
     if (std::none_of(groups.begin(), groups.end(), enough)) return {};
 
     for (auto &group : groups)
@@ -162,14 +163,17 @@ std::optional<double> lowerGap(const CloudData &cloud, const Group &group, doubl
     return gap;
 }
 
-std::vector<Group> projectedGroups(const CloudData &cloud, const BeamEstimate &estimate, std::stop_token stop)
+} // namespace
+
+std::vector<CloudSelection> detail::projectedGroups(const CloudData &cloud, const BeamEstimate &estimate,
+                                                   std::size_t minimumPoints, std::stop_token stop)
 {
-    if (cloud.points.size() < 2 * minimumSupport) return {};
+    if (cloud.points.size() < 2 * minimumPoints) return {};
     // 每格覆盖约三个点距，限制范围，避免远处的物体放大估计间距而跨过件间空隙。
     const double pitch = std::sqrt(estimate.length * estimate.width / cloud.points.size());
     const double step = std::isfinite(pitch) ? std::clamp(3 * pitch, 5.0, 10.0) : 5.0;
     std::vector<Group> candidates;
-    for (auto &group : connectedGroups(cloud, step, stop))
+    for (auto &group : connectedGroups(cloud, step, minimumPoints, stop))
     {
         const auto gap = lowerGap(cloud, group, step, stop);
         if (!gap)
@@ -182,43 +186,77 @@ std::vector<Group> projectedGroups(const CloudData &cloud, const BeamEstimate &e
             [&](auto i) { return cloud.points[i].position.z < *gap; });
         const std::span<const std::size_t> layers[]{{indices.begin(), split}, {split, indices.end()}};
         for (auto layer : layers)
-            for (auto &part : connectedGroups(cloud, step, stop, layer))
+            for (auto &part : connectedGroups(cloud, step, minimumPoints, stop, layer))
                 candidates.push_back(std::move(part));
     }
     if (candidates.size() < 2) return {};
     std::sort(candidates.begin(), candidates.end(), [](const auto &a, const auto &b)
               { return std::tie(a.minX, a.minY) < std::tie(b.minX, b.minY); });
-    return candidates;
+    std::vector<CloudSelection> result;
+    for (auto &group : candidates) result.push_back(std::move(group.indices));
+    return result;
 }
 
-PlateRecognition combine(std::vector<PlateRecognition> &pieces)
+CloudData detail::groupCloud(const CloudData &cloud, const CloudSelection &indices, std::stop_token stop)
+{
+    CloudData part;
+    part.originMm = cloud.originMm;
+    part.points.reserve(indices.size());
+    for (const auto index : indices)
+    {
+        if (part.points.size() % 8192 == 0) check(stop);
+        part.points.push_back(cloud.points[index]);
+    }
+    return part;
+}
+
+PlateRecognition detail::combineWeldments(std::vector<PlateRecognition> &pieces)
 {
     PlateRecognition result;
     result.frame = pieces.front().frame;
-    result.warnings.push_back("已按独立腹板和两侧翼板识别 " + std::to_string(pieces.size()) + " 件 H 型钢。");
-    for (std::size_t i = 0; i < pieces.size(); ++i)
+    result.type = pieces.front().type;
+    std::map<std::string, std::size_t> counts;
+    result.hasHBeamEvidence = std::ranges::all_of(pieces, &PlateRecognition::hasHBeamEvidence);
+    for (auto &piece : pieces)
     {
-        auto &piece = pieces[i];
-        const auto prefix = "hbeam-" + std::to_string(i + 1) + "-";
+        if (piece.type != result.type) result.type = "mixed";
         result.scanSpacingMm = std::max(result.scanSpacingMm, piece.scanSpacingMm);
         result.surfaceNoiseMm = std::max(result.surfaceNoiseMm, piece.surfaceNoiseMm);
         result.contourToleranceMm = std::max(result.contourToleranceMm, piece.contourToleranceMm);
+        // 同一台架的投影组里可能有多个 T 排。保持底板和立板配对，并在改名之前取出每块板自己的坐标系。
+        std::map<std::string, std::string> prefixes;
         for (auto &plate : piece.plates)
         {
-            plate.id = prefix + plate.id;
-            result.plateFrames.emplace_back(plate.id, piece.frame);
+            const auto frame = std::find_if(piece.plateFrames.begin(), piece.plateFrames.end(),
+                                            [&](const auto &entry) { return entry.first == plate.id; });
+            auto oldPrefix = workpiecePrefix(plate.id);
+            if (piece.type == "other") oldPrefix = "other-";
+            auto &prefix = prefixes[std::string(oldPrefix)];
+            if (prefix.empty()) prefix = piece.type + "-" + std::to_string(++counts[piece.type]) + "-";
+            plate.id = prefix + plate.id.substr(oldPrefix.size());
+            result.plateFrames.emplace_back(plate.id, frame == piece.plateFrames.end() ? piece.frame : frame->second);
             result.plates.push_back(std::move(plate));
         }
         for (auto &warning : piece.warnings)
         {
-            if (warning.starts_with("rib-")) warning = prefix + warning;
+            const auto prefix = workpiecePrefix(warning);
+            if (!prefix.empty() || warning.starts_with("rib-"))
+            {
+                if (const auto found = prefixes.find(std::string(prefix)); found != prefixes.end())
+                    warning.replace(0, prefix.size(), found->second);
+            }
             if (std::find(result.warnings.begin(), result.warnings.end(), warning) == result.warnings.end())
                 result.warnings.push_back(std::move(warning));
         }
     }
+    if (result.type == "hbeam")
+        result.warnings.insert(result.warnings.begin(),
+            "已按独立腹板和两侧翼板识别 " + std::to_string(pieces.size()) + " 件 H 型钢。");
     return result;
 }
 
+namespace
+{
 bool lacksEvidence(const GeometryError &error)
 {
     return error.code() == "degenerate_cloud" || error.code() == "insufficient_evidence" ||
@@ -230,20 +268,13 @@ PlateRecognition recognizeFlangedWeldments(const CloudData &cloud, const BeamEst
 {
     check(stop);
     if (progress) progress(0, "检查俯视点云中的独立焊件");
-    const auto groups = projectedGroups(cloud, estimate, stop);
+    const auto groups = detail::projectedGroups(cloud, estimate, minimumSupport, stop);
     std::vector<PlateRecognition> pieces;
     for (std::size_t i = 0; i < groups.size(); ++i)
     {
         check(stop);
         if (progress) progress(0.9 * i / groups.size(), "逐件拟合 H 型钢腹板和翼板");
-        CloudData part;
-        part.originMm = cloud.originMm;
-        part.points.reserve(groups[i].indices.size());
-        for (const auto index : groups[i].indices)
-        {
-            if (part.points.size() % 8192 == 0) check(stop);
-            part.points.push_back(cloud.points[index]);
-        }
+        const auto part = detail::groupCloud(cloud, groups[i], stop);
         try
         {
             const auto local = estimateBeam(part, stop);
@@ -266,7 +297,7 @@ PlateRecognition recognizeFlangedWeldments(const CloudData &cloud, const BeamEst
     {
         check(stop);
         if (progress) progress(1, "多件 H 型钢识别完成");
-        return combine(pieces);
+        return detail::combineWeldments(pieces);
     }
     // 单件仍使用完整点云和调用者提供的初始框架，避免改变已有命令中的板件 ID。
     const double offset = groups.empty() ? 0.0 : 0.9;

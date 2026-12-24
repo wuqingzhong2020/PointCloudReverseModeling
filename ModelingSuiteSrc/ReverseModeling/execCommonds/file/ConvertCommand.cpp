@@ -8,8 +8,8 @@ rm::CommandDefinition ConvertCommand::definition()
     d.name = name();
     d.module = "file";
     d.summary = "转换 STEP/CWRM 模型格式或采样为 PCD";
-    d.usage = "file.convert <input.step|input.cwrm> <output.step|output.cwrm|output.pcd> [--spacing 2]";
-    d.description = "输入仅支持 STEP/STP、CWRM。禁止以 PCD 为输入（包括 PCD 转 PCD），点云正常导入、导出不受影响。输出 PCD 为模型表面采样，并非原始扫描数据；曲面受三角网格离散精度限制。转换不修改当前工程，不覆盖已有文件。";
+    d.usage = "file.convert <input.step|input.cwrm> <output.step|output.cwrm|output.pcd> [--spacing 2] [--precision single|double]";
+    d.description = "输入仅支持 STEP/STP、CWRM。点云文件精度切换请使用 cloud.convert_precision。输出 PCD 为模型表面采样，曲面受三角网格离散精度限制。转换不修改当前工程，不覆盖已有文件。";
     d.returns = "object: 当前工程摘要，转换结果写入日志";
     {
         rm::Parameter p;
@@ -48,6 +48,18 @@ rm::CommandDefinition ConvertCommand::definition()
         p.unit = "mm";
         d.parameters.push_back(std::move(p));
     }
+    {
+        rm::Parameter p;
+        p.name = "precision";
+        p.binding = rm::Binding::Option;
+        p.option = "--precision";
+        p.position = 0;
+        p.rule = [] { rm::Rule r; r.type = rm::ValueType::Enum; r.choices = {"single", "double"}; return r; }();
+        p.required = false;
+        p.description = "仅输出 PCD 时使用。省略时使用点云导出精度设置，初始为单精度。";
+        p.unit = "";
+        d.parameters.push_back(std::move(p));
+    }
     d.examples = { "file.convert \"D:/data/model.step\" \"D:/data/model.cwrm\"", "file.convert \"D:/data/model.cwrm\" \"D:/data/surface.pcd\" --spacing 2" };
     return d;
 }
@@ -70,6 +82,12 @@ ConvertCommand::Args ConvertCommand::arguments(const rm::Arguments &values)
         args.spacing = it->second.as<double>();
     }
     else { throw std::invalid_argument("Missing normalized argument: spacing"); }
+    if (const auto it = values.find("precision"); it != values.end())
+    {
+        if (it->second.as<std::string>() == "single") { args.precision = PrecisionValue::Value0; }
+        else if (it->second.as<std::string>() == "double") { args.precision = PrecisionValue::Value1; }
+        else { throw std::invalid_argument("Unvalidated enum value"); }
+    }
     return args;
 }
 }

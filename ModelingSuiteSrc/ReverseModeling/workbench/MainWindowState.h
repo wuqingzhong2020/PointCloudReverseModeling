@@ -16,6 +16,7 @@ class OccViewport;
 class WorkbenchActions;
 class RecentFilesMenu;
 class DockWorkspace;
+class SourcePathLabel;
 class ReconstructionPanel;
 class OperationPanel;
 class ReferencePlaneTool;
@@ -100,6 +101,7 @@ struct MainWindow::State
     CommandConsoleWidget *console{};
     QLabel *taskDetails{};
     QLabel *status{};
+    SourcePathLabel *sourcePath{};
     QProgressBar *progress{};
     QTimer *timer{};
 };

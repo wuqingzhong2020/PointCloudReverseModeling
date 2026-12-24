@@ -24,6 +24,7 @@
 #include <TopTools_ShapeMapHasher.hxx>
 #include <gp_Trsf.hxx>
 
+#include "core/PlateIds.h"
 #include "geometry/ModelState.h"
 #include "geometry/OtherModelRecognition.h"
 #include "geometry/StructuralSteel.h"
@@ -299,7 +300,7 @@ std::shared_ptr<const Model> changeModelThickness(const Model &model, const Plat
                     const auto &base = *part.thicknessBaseline;
                     info->second = base.info;
                     part.shape = detail::resizePlateThickness(base.shape, base.info, request.thicknessMm);
-                    if (observed != result->summary.plates.end() && observed->id == "other-base")
+                    if (observed != result->summary.plates.end() && isOtherBaseId(observed->id))
                     {
                         // 底板向观测面下方增厚，焊接接触面与孔保持不动。
                         const auto up = frame.yAxis;

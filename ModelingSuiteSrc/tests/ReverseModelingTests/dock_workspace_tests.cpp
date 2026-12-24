@@ -4,15 +4,18 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDir>
 #include <QDoubleSpinBox>
 #include <QFile>
 #include <QHideEvent>
+#include <QLabel>
 #include <QMainWindow>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QSettings>
 #include <QSplitter>
 #include <QStackedWidget>
+#include <QStatusBar>
 #include <QTabBar>
 #include <AutoHideDockContainer.h>
 #include <AutoHideTab.h>
@@ -36,6 +39,105 @@ void events()
     QApplication::processEvents();
 }
 QRect frame(QWidget *widget) { return QRect(widget->mapToGlobal(QPoint()), widget->size()); }
+
+TEST(StatusBarTest, ImportedPathKeepsFileNameAndFullNativePathWhenResized)
+{
+    reverse::tests::ensureTestApplication();
+    QStatusBar bar;
+    QFile style(":/workbench/workbench.qss");
+    ASSERT_TRUE(style.open(QIODevice::ReadOnly));
+    bar.setStyleSheet(QString::fromUtf8(style.readAll()));
+    auto *status = new QLabel(QStringLiteral("就绪"));
+    status->setMinimumWidth(120);
+    auto *path = new SourcePathLabel;
+    auto *progress = new QLabel(QStringLiteral("100%"));
+    progress->setFixedWidth(180);
+    bar.addWidget(status);
+    bar.addPermanentWidget(path, 1);
+    bar.addPermanentWidget(progress);
+    bar.resize(720, 36);
+    bar.show();
+    events();
+    EXPECT_FALSE(path->isVisible());
+
+    const QString input = QStringLiteral("D:/采集 & 测试/") + QStringLiteral("多焊件数据/").repeated(12)
+                          + QStringLiteral("两个牛腿 1.pcd");
+    const auto native = QDir::toNativeSeparators(input);
+    path->setSourcePath(input);
+    events();
+    ASSERT_TRUE(path->isVisible());
+    EXPECT_GT(path->x(), status->geometry().right());
+    EXPECT_LT(path->geometry().right(), progress->x());
+    EXPECT_TRUE(path->text().startsWith(QStringLiteral("D:")));
+    EXPECT_TRUE(path->text().endsWith(QStringLiteral("两个牛腿 1.pcd")));
+    EXPECT_NE(path->text(), native);
+    EXPECT_EQ(path->toolTip(), native);
+
+    status->setText(QStringLiteral("点云已导出。"));
+    bar.resize(path->fontMetrics().horizontalAdvance(native) + 640, 36);
+    events();
+    EXPECT_EQ(path->text(), native);
+    const auto model = QStringLiteral("D:/工件/新模型.step");
+    path->setSourcePath(model);
+    EXPECT_EQ(path->text(), QDir::toNativeSeparators(model));
+    EXPECT_EQ(path->toolTip(), path->text());
+    path->setSourcePath({});
+    EXPECT_TRUE(path->isHidden());
+    EXPECT_TRUE(path->text().isEmpty());
+    EXPECT_TRUE(path->toolTip().isEmpty());
+}
+
+TEST(ReconstructionPanelTest, AutoUsesSharedOptionsAndKeepsTheDetectedTemplateSeparate)
+{
+    reverse::tests::ensureTestApplication();
+    ReconstructionPanel panel;
+    auto *choice = panel.findChild<QComboBox *>("parameters.template");
+    auto *info = panel.findChild<QLabel *>("parameters.autoInfo");
+    auto *preset = panel.findChild<QComboBox *>("parameters.tbarPreset");
+    auto *holes = panel.findChild<QCheckBox *>("parameters.recognizeWebHoles");
+    auto *obstacles = panel.findChild<QCheckBox *>("parameters.generateObstacles");
+    ASSERT_TRUE(choice && info && preset && holes && obstacles);
+    ASSERT_EQ(choice->currentIndex(), 0);
+    EXPECT_EQ(choice->itemText(0), QStringLiteral("自判断"));
+    EXPECT_EQ(panel.options().type, "auto");
+    EXPECT_FALSE(panel.hasEdits());
+    EXPECT_TRUE(info->isVisibleTo(&panel));
+    EXPECT_FALSE(holes->isVisibleTo(&panel));
+    EXPECT_FALSE(preset->isVisibleTo(&panel));
+    choice->setCurrentIndex(choice->findData(QStringLiteral("hbeam")));
+    ASSERT_EQ(panel.options().type, "hbeam");
+    holes->click();
+    obstacles->click();
+    choice->setCurrentIndex(choice->findText(QStringLiteral("自判断")));
+    ASSERT_EQ(panel.options().type, "auto");
+    EXPECT_TRUE(info->isVisibleTo(&panel));
+    EXPECT_FALSE(preset->isVisibleTo(&panel));
+    EXPECT_FALSE(holes->isVisibleTo(&panel));
+    EXPECT_TRUE(panel.options().recognizeWebHoles);
+    EXPECT_TRUE(obstacles->isVisibleTo(&panel));
+    EXPECT_FALSE(panel.options().generateObstacles);
+    panel.setOptions(panel.options());
+    panel.setDetectionSummary(QStringLiteral("H 型钢 2 件、T 排 1 件"));
+    EXPECT_TRUE(info->text().contains(QStringLiteral("H 型钢 2 件、T 排 1 件")));
+    EXPECT_EQ(panel.options().type, "auto");
+    EXPECT_FALSE(panel.hasEdits());
+    choice->setCurrentIndex(choice->findData(QStringLiteral("hbeam")));
+    EXPECT_EQ(panel.options().type, "hbeam");
+    EXPECT_TRUE(panel.hasEdits());
+    EXPECT_FALSE(info->isVisibleTo(&panel));
+    EXPECT_TRUE(holes->isVisibleTo(&panel));
+    panel.setOptions(ReconstructionPanel::defaultOptions());
+    EXPECT_EQ(choice->currentIndex(), 0);
+    EXPECT_EQ(panel.options().type, "auto");
+    EXPECT_TRUE(panel.options().generateObstacles);
+    EXPECT_FALSE(panel.hasEdits());
+    choice->setCurrentIndex(choice->findData(QStringLiteral("tbar")));
+    reverse::PlateBuildOptions summary;
+    summary.type = "mixed";
+    panel.setOptions(summary);
+    EXPECT_EQ(panel.options().type, "auto");
+    EXPECT_TRUE(info->isVisibleTo(&panel));
+}
 
 TEST(ReconstructionPanelTest, WebOptionsAreVisibleForBothFlangedTemplates)
 {

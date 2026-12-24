@@ -6,7 +6,7 @@ namespace rmcmd::model
 class ReconstructCommand
 {
 public:
-    enum class TypeValue { Value0, Value1, Value2 };
+    enum class TypeValue { Value0, Value1, Value2, Value3 };
     struct Args
     {
         TypeValue type{};

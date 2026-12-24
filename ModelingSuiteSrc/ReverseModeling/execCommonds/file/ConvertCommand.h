@@ -6,11 +6,13 @@ namespace rmcmd::file
 class ConvertCommand
 {
 public:
+    enum class PrecisionValue { Value0, Value1 };
     struct Args
     {
         std::string input{};
         std::string output{};
         double spacing{};
+        std::optional<PrecisionValue> precision{};
     };
     static constexpr const char *name() { return "file.convert"; }
     static rm::CommandDefinition definition();

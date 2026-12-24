@@ -19,6 +19,12 @@ constexpr std::size_t minimumStripSections(int sections)
 
 enum class FlangeFit { SingleBeam, BeamGroup, OtherWeldment };
 
+// 俯视有间隙的候选按空间位置排序。没有可靠分件时返回空，交由整云识别。
+std::vector<CloudSelection> projectedGroups(const CloudData &cloud, const BeamEstimate &estimate,
+                                            std::size_t minimumPoints, std::stop_token stop);
+CloudData groupCloud(const CloudData &cloud, const CloudSelection &indices, std::stop_token stop);
+PlateRecognition combineWeldments(std::vector<PlateRecognition> &pieces);
+
 std::optional<PlateRecognition> tryFlangedWeldments(const CloudData &cloud, std::stop_token stop);
 
 PlateRecognition recognizeSingleHBeam(const CloudData &cloud, const BeamEstimate &estimate,

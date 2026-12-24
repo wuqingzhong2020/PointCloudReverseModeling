@@ -144,6 +144,10 @@ public:
     [[nodiscard]] std::string submitLocalReconstructionPreview(const LocalReconstruction &request, std::uint64_t revision);
     [[nodiscard]] std::string submitExport(const std::filesystem::path& path, std::uint64_t expectedRevision);
     [[nodiscard]] std::string submitExportCwrm(const std::filesystem::path &path, std::uint64_t revision);
+    void setCloudExportPrecision(CloudPrecision precision);
+    [[nodiscard]] CloudPrecision cloudExportPrecision() const;
+    [[nodiscard]] std::string submitConvertCloudPrecision(const std::filesystem::path &input,
+        const std::filesystem::path &output, CloudPrecision precision);
     [[nodiscard]] std::string submitExportModelCloud(const std::filesystem::path &path, double spacing, std::uint64_t revision);
     [[nodiscard]] std::string submitExportCloud(const std::filesystem::path& path, std::uint64_t expectedRevision);
     [[nodiscard]] std::string submitDeviation(std::uint64_t expectedRevision);

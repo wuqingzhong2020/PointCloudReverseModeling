@@ -137,6 +137,61 @@ TEST(PlateRecognition, FourSeparatedHBeamsKeepTheirWorldPositionsAndIndependentT
     EXPECT_TRUE(model->summary().thicknessOverrides.empty());
 }
 
+TEST(PlateRecognition, AutoDetectsSeparatedBeamsAndHonorsExplicitTemplates)
+{
+    CloudData cloud;
+    appendTray(cloud, {{-600, 0, 0}, .12, 8});
+    appendTray(cloud, {{600, 0, 25}, -.17, 12});
+    const auto estimate = estimateBeam(cloud);
+    PlateBuildOptions options;
+    options.type = "auto";
+    const auto automatic = recognizeWorkpiece(cloud, estimate, options);
+    EXPECT_EQ(automatic.type, "hbeam");
+    EXPECT_EQ(automatic.plates.size(), 10u);
+    EXPECT_EQ(automatic.plateFrames.size(), 10u);
+    options.type = "other";
+    const auto explicitOther = recognizeWorkpiece(cloud, estimate, options, automatic);
+    EXPECT_EQ(explicitOther.type, "other");
+    options.type = "hbeam";
+    EXPECT_EQ(recognizeWorkpiece(cloud, estimate, options, explicitOther).type, "hbeam");
+    options.type = "tbar";
+    options.maximumBaseWidthMm = 30;
+    EXPECT_THROW((void)recognizeWorkpiece(cloud, estimate, options, automatic), GeometryError);
+}
+
+TEST(PlateRecognition, AutoRejectsAnIsolatedSurfaceAndHonorsCancellation)
+{
+    auto cloud = observedTray();
+    std::erase_if(cloud.points, [](const auto &p) { return p.position.z > 1; });
+    const auto estimate = estimateBeam(cloud);
+    PlateBuildOptions options;
+    const auto surface = recognizeWorkpiece(cloud, estimate, options);
+    ASSERT_EQ(surface.plates.size(), 1u);
+    options.type = "auto";
+    try
+    {
+        (void)recognizeWorkpiece(cloud, estimate, options, surface);
+        FAIL() << "A single surface is not enough to identify the workpiece";
+    }
+    catch (const GeometryError &error)
+    {
+        EXPECT_EQ(error.code(), "unrecognized_workpiece");
+    }
+    std::stop_source stop;
+    stop.request_stop();
+    try
+    {
+        (void)recognizeWorkpiece(cloud, estimate, options, surface, stop.get_token());
+        FAIL() << "Cancellation must not trigger another matching attempt";
+    }
+    catch (const GeometryError &error)
+    {
+        EXPECT_EQ(error.code(), "cancelled");
+    }
+    options.mirrorSymmetry = true;
+    EXPECT_THROW((void)recognizeWorkpiece(cloud, estimate, options), GeometryError);
+}
+
 TEST(PlateRecognition, LocallyRaisedFlangeKeepsItsFullLengthAndProfile)
 {
     auto cloud = observedTray();

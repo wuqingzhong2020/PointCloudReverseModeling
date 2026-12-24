@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <thread>
 
@@ -69,6 +70,16 @@ class FileExchange : public testing::Test
         stream << data;
         if (!stream)
             throw std::runtime_error("Fixture write failed");
+    }
+    static std::string readBytes(const std::filesystem::path &path)
+    {
+        std::ifstream stream(path, std::ios::binary);
+        return {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+    }
+    static std::string pathText(const std::filesystem::path &path)
+    {
+        const auto bytes = path.u8string();
+        return {reinterpret_cast<const char *>(bytes.data()), bytes.size()};
     }
     static std::string encode(const std::string &body)
     {
@@ -151,6 +162,142 @@ TEST_F(FileExchange, PcdCancellationLeavesNoFileAndXyzOnlyWorks)
     EXPECT_TRUE(std::filesystem::is_empty(directory));
     EXPECT_FALSE(reverse::exportPointCloud(source, target).hasIntensity);
     EXPECT_FALSE(reverse::loadPointCloud(target, reverse::LengthUnit::Millimeter)->hasIntensity);
+}
+
+TEST_F(FileExchange, SinglePrecisionRoundsOnlyAtExportAndDoubleKeepsCoordinatesAndIntensity)
+{
+    auto source = cloud();
+    source.points.front().position.x = 0.123456789;
+    source.points.front().intensity = 1.23456789;
+    const double x = source.originMm.x + source.points.front().position.x;
+    const double intensity = source.points.front().intensity;
+    const auto small = file(u8"单精度.pcd"), large = file(u8"双精度.pcd");
+    const auto a = reverse::exportPointCloud(source, small);
+    const auto b = reverse::exportPointCloud(source, large, {}, {}, reverse::CloudPrecision::Double);
+    EXPECT_EQ(a.precision, reverse::CloudPrecision::Single);
+    EXPECT_EQ(b.precision, reverse::CloudPrecision::Double);
+    EXPECT_NE(readBytes(small).find("SIZE 4 4 4 4\n"), std::string::npos);
+    EXPECT_NE(readBytes(large).find("SIZE 8 8 8 8\n"), std::string::npos);
+    EXPECT_EQ(b.fileBytes - a.fileBytes, 4 * 4 * source.points.size());
+    const auto singleCloud = reverse::loadPointCloud(small, reverse::LengthUnit::Millimeter);
+    const auto doubleCloud = reverse::loadPointCloud(large, reverse::LengthUnit::Millimeter);
+    EXPECT_DOUBLE_EQ(singleCloud->originMm.x, static_cast<float>(x));
+    EXPECT_DOUBLE_EQ(singleCloud->points.front().intensity, static_cast<float>(intensity));
+    EXPECT_DOUBLE_EQ(doubleCloud->originMm.x, x);
+    EXPECT_DOUBLE_EQ(doubleCloud->points.front().intensity, intensity);
+    EXPECT_NE(singleCloud->originMm.x, doubleCloud->originMm.x);
+}
+
+TEST_F(FileExchange, PrecisionToggleKeepsOrganizedCloudInvalidPointsAndOtherFields)
+{
+    std::string bytes = "# original\nVERSION 0.7\nFIELDS x rgba y z intensity descriptor\nSIZE 4 4 4 4 4 2\n"
+                        "TYPE F U F F F U\nCOUNT 1 1 1 1 1 2\nWIDTH 2\nHEIGHT 2\nVIEWPOINT 1 2 3 1 0 0 0\n"
+                        "POINTS 4\nDATA binary\n";
+    const auto append = [&](auto value) { bytes.append(reinterpret_cast<const char *>(&value), sizeof(value)); };
+    for (int i = 0; i < 4; ++i)
+    {
+        append(i == 0 ? std::numeric_limits<float>::quiet_NaN() : 0.25f + static_cast<float>(i));
+        append(std::uint32_t{0xff007788});
+        append(2.5f);
+        append(-3.25f);
+        append(1.125f);
+        append(std::uint16_t{37});
+        append(std::uint16_t{125});
+    }
+    const auto src = file(u8"有序.PCD"), enlarged = file(u8"切换.pcd"), back = file(u8"还原.pcd");
+    write(src, bytes);
+    const auto result = reverse::convertPointCloudPrecision(src, enlarged);
+    EXPECT_EQ(result.precision, reverse::CloudPrecision::Double);
+    EXPECT_EQ(result.pointCount, 4);
+    EXPECT_TRUE(result.hasIntensity);
+    EXPECT_NE(readBytes(enlarged).find("SIZE 8 4 8 8 8 2\n"), std::string::npos);
+    EXPECT_EQ(reverse::convertPointCloudPrecision(enlarged, back).precision, reverse::CloudPrecision::Single);
+    EXPECT_EQ(readBytes(back), bytes);
+    EXPECT_EQ(readBytes(src), bytes);
+}
+
+TEST_F(FileExchange, PrecisionConversionHandlesAsciiAndCompressedWithoutScaling)
+{
+    const std::string prefix = "VERSION 0.7\nFIELDS x y z\nSIZE 4 4 4\nTYPE F F F\nCOUNT 1 1 1\n"
+                               "WIDTH 1\nHEIGHT 1\nPOINTS 1\nDATA ";
+    const auto ascii = file(u8"文本.pcd"), compressed = file(u8"压缩.pcd");
+    write(ascii, prefix + "ascii\n1.125 2.25 -8.5\n");
+    // 单个 LZF 字面块，三个 float 共 12 字节。
+    const std::uint32_t sizes[] = {13, 12};
+    const float values[] = {1.125f, 2.25f, -8.5f};
+    std::string payload = prefix + "binary_compressed\n";
+    payload.append(reinterpret_cast<const char *>(sizes), sizeof(sizes));
+    payload.push_back(11);
+    payload.append(reinterpret_cast<const char *>(values), sizeof(values));
+    write(compressed, payload);
+    const auto a = file(u8"文本结果.pcd"), b = file(u8"压缩结果.pcd");
+    EXPECT_EQ(reverse::convertPointCloudPrecision(ascii, a).pointCount, 1);
+    EXPECT_EQ(reverse::convertPointCloudPrecision(compressed, b).pointCount, 1);
+    EXPECT_EQ(readBytes(a), readBytes(b));
+    EXPECT_DOUBLE_EQ(reverse::loadPointCloud(b, reverse::LengthUnit::Millimeter)->originMm.z, -8.5);
+}
+
+TEST_F(FileExchange, PrecisionOverflowAndCancellationNeverPublishOrOverwrite)
+{
+    auto source = cloud();
+    source.points.back().position.y = 1e40;
+    const auto output = file(u8"溢出.pcd"), input = file(u8"原文件.pcd");
+    EXPECT_THROW((void)reverse::exportPointCloud(source, output), reverse::GeometryError);
+    EXPECT_FALSE(std::filesystem::exists(output));
+    (void)reverse::exportPointCloud(source, input, {}, {}, reverse::CloudPrecision::Double);
+    const auto before = readBytes(input);
+    EXPECT_THROW((void)reverse::convertPointCloudPrecision(input, output), reverse::GeometryError);
+    EXPECT_THROW((void)reverse::convertPointCloudPrecision(input, input), reverse::GeometryError);
+    EXPECT_FALSE(std::filesystem::exists(output));
+    std::stop_source stop;
+    EXPECT_THROW((void)reverse::convertPointCloudPrecision(input, output, reverse::CloudPrecision::Double,
+        stop.get_token(), [&](double p, auto) { if (p > 0.99) stop.request_stop(); }), reverse::GeometryError);
+    EXPECT_TRUE(stop.stop_requested());
+    EXPECT_FALSE(std::filesystem::exists(output));
+    EXPECT_EQ(readBytes(input), before);
+    EXPECT_EQ(std::distance(std::filesystem::directory_iterator(directory), std::filesystem::directory_iterator()), 1);
+}
+
+TEST_F(FileExchange, PrecisionCommandsUsePreferencesAndReplayIndependentlyOfCurrentSettings)
+{
+    const auto src = file(u8"点云.pcd"), copy = file(u8"双精度.pcd"), recorded = file(u8"操作.py");
+    (void)reverse::exportPointCloud(cloud(), src);
+    reverse::CommandService service;
+    EXPECT_EQ(service.cloudExportPrecision(), reverse::CloudPrecision::Single);
+    const auto converted = finish(service, service.submitConvertCloudPrecision(src, copy, reverse::CloudPrecision::Double));
+    ASSERT_TRUE(converted.result.ok()) << converted.message;
+    EXPECT_TRUE(converted.result.committed);
+    EXPECT_FALSE(service.project().cloud);
+    EXPECT_EQ(service.project().revision, 0);
+    EXPECT_NE(readBytes(copy).find("SIZE 8 8 8 8"), std::string::npos);
+    const auto toggled = file(u8"自动切换.pcd");
+    const auto automatic = finish(service, service.submitCommand("cloud.convert_precision",
+        {pathText(copy), pathText(toggled)}));
+    ASSERT_TRUE(automatic.result.ok()) << automatic.message;
+    EXPECT_EQ(readBytes(toggled), readBytes(src));
+    ASSERT_TRUE(finish(service, service.submitImport(src)).result.ok());
+    const auto before = service.project();
+    service.setCloudExportPrecision(reverse::CloudPrecision::Double);
+    const auto exported = file(u8"带设置.pcd"), overrideFile = file(u8"本次单精度.pcd");
+    ASSERT_TRUE(finish(service, service.submitStartRecording(recorded)).result.ok());
+    ASSERT_TRUE(finish(service, service.submitCommand("cloud.export", {pathText(exported)})).result.ok());
+    EXPECT_EQ(reverse::toJson(service.project())["pcd"]["precision"], "double");
+    ASSERT_TRUE(finish(service, service.submitCommand("cloud.export", {pathText(overrideFile)}, {{"precision","single"}})).result.ok());
+    ASSERT_TRUE(finish(service, service.submitStopRecording()).result.ok());
+    EXPECT_EQ(service.cloudExportPrecision(), reverse::CloudPrecision::Double);
+    EXPECT_EQ(service.project().revision, before.revision);
+    EXPECT_EQ(service.project().cloud, before.cloud);
+    EXPECT_EQ(readBytes(exported), readBytes(copy));
+    EXPECT_EQ(readBytes(overrideFile), readBytes(src));
+    EXPECT_FALSE(finish(service, service.submitCommand("cloud.convert_precision", {"x.pcd","y.pcd"},
+        {{"precision", "half"}})).result.ok());
+    ASSERT_TRUE(std::filesystem::remove(exported));
+    ASSERT_TRUE(std::filesystem::remove(overrideFile));
+    service.setCloudExportPrecision(reverse::CloudPrecision::Single);
+    const auto replay = finish(service, service.submitScriptFile(recorded));
+    ASSERT_TRUE(replay.result.ok()) << replay.message;
+    EXPECT_EQ(readBytes(exported), readBytes(copy));
+    EXPECT_EQ(readBytes(overrideFile), readBytes(src));
 }
 
 TEST_F(FileExchange, StepImportsNestedPlacedInstancesAndConvertsDeclaredUnits)
@@ -440,22 +587,24 @@ TEST_F(FileExchange, ConversionAndNewExportsRecordWithoutChangingProjectHistory)
     const auto source=file(u8"源.cwrm");
     write(source,cwrm(BRepPrimAPI_MakeBox(10,20,30).Shape()));
     reverse::CommandService service;
-    const auto text=[](const std::filesystem::path &p){auto s=p.u8string();return std::string(reinterpret_cast<const char*>(s.data()),s.size());};
     ASSERT_TRUE(finish(service,service.submitImport(source)).result.ok());
     const auto before=service.project();
     ASSERT_TRUE(finish(service,service.submitStartRecording(file(u8"记录.py"))).result.ok());
     const auto count=service.recordingState().commandCount;
-    auto task=finish(service,service.submitCommand("file.convert",{text(source),text(file(u8"转换.pcd"))},{{"spacing",4.0}}));
+    auto task=finish(service,service.submitCommand("file.convert",{pathText(source),pathText(file(u8"转换.pcd"))},{{"spacing",4.0}}));
     ASSERT_TRUE(task.result.ok())<<task.result.message;
+    EXPECT_NE(readBytes(file(u8"转换.pcd")).find("SIZE 4 4 4\n"), std::string::npos);
+    service.setCloudExportPrecision(reverse::CloudPrecision::Double);
     ASSERT_TRUE(finish(service,service.submitExportCwrm(file(u8"导出.cwrm"),before.revision)).result.ok());
     ASSERT_TRUE(finish(service,service.submitExportModelCloud(file(u8"采样.pcd"),3,before.revision)).result.ok());
+    EXPECT_NE(readBytes(file(u8"采样.pcd")).find("SIZE 8 8 8\n"), std::string::npos);
     EXPECT_EQ(service.recordingState().commandCount,count+3);
     EXPECT_EQ(service.project().model,before.model);
     EXPECT_EQ(service.project().revision,before.revision);
     EXPECT_EQ(service.project().canUndo,before.canUndo);
     EXPECT_FALSE(service.project().cloud);
     (void)reverse::exportPointCloud(cloud(),file(u8"点云.pcd"));
-    task=finish(service,service.submitCommand("file.convert",{text(file(u8"点云.pcd")),text(file(u8"禁止.pcd"))}));
+    task=finish(service,service.submitCommand("file.convert",{pathText(file(u8"点云.pcd")),pathText(file(u8"禁止.pcd"))}));
     EXPECT_EQ(task.errorCode,"pcd_conversion_disabled");
     EXPECT_EQ(service.recordingState().commandCount,count+3);
     ASSERT_TRUE(finish(service,service.submitStopRecording()).result.ok());

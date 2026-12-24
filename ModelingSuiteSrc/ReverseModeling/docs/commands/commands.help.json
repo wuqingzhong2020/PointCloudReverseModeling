@@ -378,7 +378,8 @@
         {
           "name": "export",
           "summary": "导出当前点云为 PCD",
-          "usage": "cloud.export <path>",
+          "usage": "cloud.export <path> [--precision single|double]",
+          "description": "按毫米导出当前完整点云的 XYZ 和可用的强度。省略精度时使用参数设置，初始为单精度。不覆盖已有文件。",
           "params": [
             {
               "name": "path",
@@ -387,6 +388,17 @@
               "type": "path",
               "required": true,
               "min_size": 1
+            },
+            {
+              "name": "precision",
+              "binding": "option",
+              "option": "--precision",
+              "type": "enum",
+              "values": [
+                "single",
+                "double"
+              ],
+              "description": "本次导出的精度。single 为单精度，double 为双精度。"
             }
           ],
           "returns": {
@@ -395,9 +407,51 @@
           },
           "examples": [
             "cloud.export \"D:/data/result.pcd\"",
-            "rm.execute(\"cloud.export\", \"D:/data/result.pcd\")"
+            "rm.execute(\"cloud.export\", \"D:/data/result64.pcd\", precision=\"double\")"
+          ]
+        },
+        {
+          "name": "convert_precision",
+          "summary": "点云文件精度切换",
+          "usage": "cloud.convert_precision <input.pcd> <output.pcd> [--precision single|double]",
+          "description": "省略目标时自动在单精度与双精度之间切换。转换浮点 XYZ 和浮点强度，保留其他字段及点阵，另存为二进制 PCD。降为单精度可能舍入，升为双精度无法恢复已舍入的小数。不修改工程或覆盖文件。",
+          "params": [
+            {
+              "name": "input",
+              "binding": "positional",
+              "position": 1,
+              "type": "path",
+              "required": true,
+              "min_size": 1
+            },
+            {
+              "name": "output",
+              "binding": "positional",
+              "position": 2,
+              "type": "path",
+              "required": true,
+              "min_size": 1
+            },
+            {
+              "name": "precision",
+              "binding": "option",
+              "option": "--precision",
+              "type": "enum",
+              "values": [
+                "single",
+                "double"
+              ],
+              "description": "single 转为单精度，double 转为双精度。省略时按输入 XYZ 精度反向切换。"
+            }
           ],
-          "description": ""
+          "returns": {
+            "type": "object",
+            "description": "当前工程摘要，转换结果写入日志"
+          },
+          "examples": [
+            "cloud.convert_precision \"D:/data/source.pcd\" \"D:/data/single.pcd\" --precision single",
+            "rm.execute(\"cloud.convert_precision\", \"D:/data/single.pcd\", \"D:/data/double.pcd\", precision=\"double\")"
+          ]
         }
       ]
     },
@@ -550,7 +604,7 @@
         {
           "name": "reconstruct",
           "summary": "按点云识别板厚重建",
-          "usage": "model.reconstruct [--type hbeam|tbar|other] [--mirror false] [--end-tolerance 30] [--web-holes true] [--min-hole-radius 5] [--obstacles true] [--obstacle-exclusion 1]",
+          "usage": "model.reconstruct [--type hbeam|tbar|other|auto] [--mirror false] [--end-tolerance 30] [--web-holes true] [--min-hole-radius 5] [--obstacles true] [--obstacle-exclusion 1]",
           "params": [
             {
               "name": "type",
@@ -560,10 +614,11 @@
               "values": [
                 "hbeam",
                 "tbar",
-                "other"
+                "other",
+                "auto"
               ],
               "default": "hbeam",
-              "description": "重建工件类型。hbeam 和 other 均可分件重建有腹板和两侧翼板的焊件。other 也支持单底板上的立板和围板。"
+              "description": "auto 逐件自判断，支持俯视投影有间隙的不同类型焊件混放。指定 hbeam（H 型钢）、tbar（T 排）或 other（其他俯视焊件）时整份点云只使用该模板。"
             },
             {
               "name": "obstacles",
@@ -656,7 +711,7 @@
               "option": "--mirror",
               "type": "bool",
               "default": false,
-              "description": "是否补建镜像侧"
+              "description": "是否补建镜像侧，仅可在明确选择 hbeam 时开启。"
             },
             {
               "name": "end_tolerance",
@@ -702,6 +757,7 @@
             "description": "结果摘要；执行失败返回错误码"
           },
           "examples": [
+            "model.reconstruct --type auto",
             "model.reconstruct --mirror false --end-tolerance 30",
             "model.reconstruct --obstacles false",
             "rm.execute(\"model.reconstruct\", mirror=False, obstacles=False)"
@@ -2091,7 +2147,7 @@
         {
           "name": "export_pcd",
           "summary": "将当前模型表面采样导出为 PCD",
-          "usage": "model.export_pcd <path> [--spacing 2]",
+          "usage": "model.export_pcd <path> [--spacing 2] [--precision single|double]",
           "description": "采样模型三角网格表面，曲面受网格离散精度限制；并非原始扫描点。已有点云请用 cloud.export，不覆盖已有文件。",
           "params": [
             {
@@ -2116,6 +2172,17 @@
               "default": 2.0,
               "unit": "mm",
               "description": "模型表面面积采样间距，越小点越密；最多五百万点。"
+            },
+            {
+              "name": "precision",
+              "binding": "option",
+              "option": "--precision",
+              "type": "enum",
+              "values": [
+                "single",
+                "double"
+              ],
+              "description": "省略时使用点云导出精度设置，初始为单精度。"
             }
           ],
           "returns": {
@@ -2954,8 +3021,8 @@
         {
           "name": "convert",
           "summary": "转换 STEP/CWRM 模型格式或采样为 PCD",
-          "usage": "file.convert <input.step|input.cwrm> <output.step|output.cwrm|output.pcd> [--spacing 2]",
-          "description": "输入仅支持 STEP/STP、CWRM。禁止以 PCD 为输入（包括 PCD 转 PCD），点云正常导入、导出不受影响。输出 PCD 为模型表面采样，并非原始扫描数据；曲面受三角网格离散精度限制。转换不修改当前工程，不覆盖已有文件。",
+          "usage": "file.convert <input.step|input.cwrm> <output.step|output.cwrm|output.pcd> [--spacing 2] [--precision single|double]",
+          "description": "输入仅支持 STEP/STP、CWRM。点云文件精度切换请使用 cloud.convert_precision。输出 PCD 为模型表面采样，曲面受三角网格离散精度限制。转换不修改当前工程，不覆盖已有文件。",
           "params": [
             {
               "name": "input",
@@ -2987,6 +3054,17 @@
               "default": 2.0,
               "unit": "mm",
               "description": "模型表面面积采样间距，越小点越密；最多五百万点。"
+            },
+            {
+              "name": "precision",
+              "binding": "option",
+              "option": "--precision",
+              "type": "enum",
+              "values": [
+                "single",
+                "double"
+              ],
+              "description": "仅输出 PCD 时使用。省略时使用点云导出精度设置，初始为单精度。"
             }
           ],
           "returns": {

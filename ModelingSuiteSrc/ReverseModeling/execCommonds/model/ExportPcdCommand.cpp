@@ -8,7 +8,7 @@ rm::CommandDefinition ExportPcdCommand::definition()
     d.name = name();
     d.module = "model";
     d.summary = "将当前模型表面采样导出为 PCD";
-    d.usage = "model.export_pcd <path> [--spacing 2]";
+    d.usage = "model.export_pcd <path> [--spacing 2] [--precision single|double]";
     d.description = "采样模型三角网格表面，曲面受网格离散精度限制；并非原始扫描点。已有点云请用 cloud.export，不覆盖已有文件。";
     d.returns = "object: 导出结果摘要";
     {
@@ -36,6 +36,18 @@ rm::CommandDefinition ExportPcdCommand::definition()
         p.unit = "mm";
         d.parameters.push_back(std::move(p));
     }
+    {
+        rm::Parameter p;
+        p.name = "precision";
+        p.binding = rm::Binding::Option;
+        p.option = "--precision";
+        p.position = 0;
+        p.rule = [] { rm::Rule r; r.type = rm::ValueType::Enum; r.choices = {"single", "double"}; return r; }();
+        p.required = false;
+        p.description = "省略时使用点云导出精度设置，初始为单精度。";
+        p.unit = "";
+        d.parameters.push_back(std::move(p));
+    }
     d.examples = {  };
     return d;
 }
@@ -53,6 +65,12 @@ ExportPcdCommand::Args ExportPcdCommand::arguments(const rm::Arguments &values)
         args.spacing = it->second.as<double>();
     }
     else { throw std::invalid_argument("Missing normalized argument: spacing"); }
+    if (const auto it = values.find("precision"); it != values.end())
+    {
+        if (it->second.as<std::string>() == "single") { args.precision = PrecisionValue::Value0; }
+        else if (it->second.as<std::string>() == "double") { args.precision = PrecisionValue::Value1; }
+        else { throw std::invalid_argument("Unvalidated enum value"); }
+    }
     return args;
 }
 }

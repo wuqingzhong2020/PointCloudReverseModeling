@@ -192,15 +192,16 @@ project.reset 的旧入口；现在作用于统一工程历史，新录制写入
 导出当前点云为 PCD
 
 ```text
-cloud.export <path>
+cloud.export <path> [--precision single|double]
 cloud.export --help
 ```
 
-
+按毫米导出当前完整点云的 XYZ 和可用的强度。省略精度时使用参数设置，初始为单精度。不覆盖已有文件。
 
 | 参数 | 绑定 | 类型 | 约束 | 必填 / 默认 | 单位 | 说明 |
 | --- | --- | --- | --- | --- | --- | --- |
 | path | 位置 1 | path |  | 必填 |  |  |
+| precision | --precision | enum | ['single', 'double'] | 可选 |  | 本次导出的精度。single 为单精度，double 为双精度。 |
 
 返回：object — 结果摘要；执行失败返回错误码。
 
@@ -211,6 +212,35 @@ cloud.export "D:/data/result.pcd"
 ```
 
 ```
-rm.execute("cloud.export", "D:/data/result.pcd")
+rm.execute("cloud.export", "D:/data/result64.pcd", precision="double")
+```
+
+## cloud.convert_precision
+
+点云文件精度切换
+
+```text
+cloud.convert_precision <input.pcd> <output.pcd> [--precision single|double]
+cloud.convert_precision --help
+```
+
+省略目标时自动在单精度与双精度之间切换。转换浮点 XYZ 和浮点强度，保留其他字段及点阵，另存为二进制 PCD。降为单精度可能舍入，升为双精度无法恢复已舍入的小数。不修改工程或覆盖文件。
+
+| 参数 | 绑定 | 类型 | 约束 | 必填 / 默认 | 单位 | 说明 |
+| --- | --- | --- | --- | --- | --- | --- |
+| input | 位置 1 | path |  | 必填 |  |  |
+| output | 位置 2 | path |  | 必填 |  |  |
+| precision | --precision | enum | ['single', 'double'] | 可选 |  | single 转为单精度，double 转为双精度。省略时按输入 XYZ 精度反向切换。 |
+
+返回：object — 当前工程摘要，转换结果写入日志。
+
+失败时返回错误码、参数路径、期望值及实际输入，不执行业务。业务前提由处理函数检查；失败不代表前序命令回滚。
+
+```
+cloud.convert_precision "D:/data/source.pcd" "D:/data/single.pcd" --precision single
+```
+
+```
+rm.execute("cloud.convert_precision", "D:/data/single.pcd", "D:/data/double.pcd", precision="double")
 ```
 

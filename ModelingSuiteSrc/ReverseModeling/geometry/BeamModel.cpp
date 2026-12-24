@@ -314,6 +314,7 @@ std::shared_ptr<const Model> buildRecognizedPlates(const PlateRecognition &recog
     summary.warnings = recognition.warnings;
     summary.parameters.mirrorSymmetry = options.mirrorSymmetry;
     summary.recognitionOptions = options;
+    if (options.type == "auto") summary.recognitionOptions.type = recognition.type;
     summary.recognizedPartFrames.insert(recognition.plateFrames.begin(), recognition.plateFrames.end());
     summary.plates = modelPlates(recognition, options, summary);
     BRep_Builder builder;
@@ -332,7 +333,8 @@ std::shared_ptr<const Model> buildRecognizedPlates(const PlateRecognition &recog
                                 placement.xAxis.y, placement.yAxis.y, placement.zAxis.y, placement.originMm.y,
                                 placement.xAxis.z, placement.yAxis.z, placement.zAxis.z, placement.originMm.z);
         shape = BRepBuilderAPI_Transform(shape, partTransform, true).Shape();
-        if (options.type == "tbar" && observed.id.ends_with("-web"))
+        // 混合焊件中的 T 排也须逐件按自己的底板上表面切齐，H 型钢的 web 不参与。
+        if (observed.id.starts_with("tbar-") && observed.id.ends_with("-web"))
         {
             const auto baseId = observed.id.substr(0, observed.id.size() - 4) + "-base";
             const auto baseFrame = modelPartFrame(summary, baseId);

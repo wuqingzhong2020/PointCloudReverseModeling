@@ -48,6 +48,8 @@ WorkbenchActions::WorkbenchActions(QObject *parent)
                                 {Reset, "reset", "重置", "reset", Available},
                                 {CropCloud, "cropCloud", "截取点云", "crop", Available},
                                 {DeleteCloud, "deleteCloud", "删除点云", "delete", Available},
+                                {ConvertCloudPrecision, "convertCloudPrecision", "点云文件精度切换", "precision", Available},
+                                {ParameterSettings, "parameterSettings", "参数设置", "settings", Available},
                                 {Parameters, "parameters", "重建参数", "parameters", Available},
                                 {Reconstruct, "reconstruct", "开始重建", "play", Available},
                                 {StopReconstruct, "stopReconstruct", "停止重建", "stop", Available},

@@ -6,10 +6,12 @@ namespace rmcmd::model
 class ExportPcdCommand
 {
 public:
+    enum class PrecisionValue { Value0, Value1 };
     struct Args
     {
         std::string path{};
         double spacing{};
+        std::optional<PrecisionValue> precision{};
     };
     static constexpr const char *name() { return "model.export_pcd"; }
     static rm::CommandDefinition definition();

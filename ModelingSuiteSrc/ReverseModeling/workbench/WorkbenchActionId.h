@@ -16,6 +16,8 @@ enum class ActionId
     Reset,
     CropCloud,
     DeleteCloud,
+    ConvertCloudPrecision,
+    ParameterSettings,
     Parameters,
     Reconstruct,
     StopReconstruct,
